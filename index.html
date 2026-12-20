@@ -1,0 +1,799 @@
+<!DOCTYPE html>
+<html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Terra Plana: Mundo Aberto</title>
+<meta name="claude:search" content="Jogo 3D de mundo aberto em terceira ou primeira pessoa: um boneco anda, corre, nada, voa de avião, foguete ou elevador. Alterna entre uma Terra plana em disco com domo, Sol-holofote e muralha de gelo, e uma Terra globo esférica com dia e noite reais. Tem escala real e modo mini, Torre de TV de Brasília, Cristo Redentor, minimapa e conquistas.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,800&family=IBM+Plex+Mono:wght@400;600&display=swap">
+<style>
+/* Layout: jogo em tela cheia; HUD nos cantos (info à esquerda, minimapa à direita, controles embaixo) */
+:root{
+  --bg:#050816; --panel:rgba(10,16,34,.78); --line:rgba(140,160,210,.25); --fg:#eef1fa; --muted:#9aa7c7;
+  --sun:#ffc53d; --real:#5fd3a4; --globe:#6cb6ff; --bad:#ff6b6b;
+  --display:"Bricolage Grotesque",system-ui,sans-serif; --mono:"IBM Plex Mono",ui-monospace,Menlo,monospace;
+  color-scheme:dark;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)
+}
+[hidden]{display:none!important}
+html,body{height:100%;margin:0;overflow:hidden;background:var(--bg);color:var(--fg);font-family:var(--display)}
+#game{position:fixed;inset:0;touch-action:none}
+canvas#gl{display:block;width:100%;height:100%;cursor:grab}
+canvas#gl:active{cursor:grabbing}
+.hud{position:fixed;background:var(--panel);border:1px solid var(--line);border-radius:10px;backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}
+#info{top:calc(12px + env(safe-area-inset-top,0px));left:12px;padding:10px 12px;display:flex;flex-direction:column;gap:6px;font:12px var(--mono);width:min(250px,calc(100vw - 170px));max-height:calc(100vh - 200px);overflow:auto}
+#info h1{font:800 16px var(--display);margin:0;letter-spacing:-.01em}
+#info h1 span{color:var(--sun)}
+.globe #info h1 span{color:var(--globe)}
+.kv{display:flex;justify-content:space-between;gap:10px;font-variant-numeric:tabular-nums}
+.kv span{color:var(--muted)}
+.kv b{font-weight:600;text-align:right}
+#info select,#info button{font:12px var(--mono);background:rgba(255,255,255,.06);color:var(--fg);border:1px solid var(--line);border-radius:6px;padding:6px}
+#info button{cursor:pointer}
+#info select option{color:#111;background:#fff}
+#info button[aria-pressed=true]{background:var(--sun);color:#1a1300;border-color:var(--sun)}
+#bScale,#bGlobe{font:800 13px var(--display)!important;padding:9px!important}
+#bScale{border-color:var(--real)!important;color:var(--real)!important}
+#bScale[aria-pressed=true]{background:var(--real)!important;color:#03251a!important}
+#bGlobe{border-color:var(--globe)!important;color:var(--globe)!important}
+#bGlobe[aria-pressed=true]{background:var(--globe)!important;color:#041a33!important}
+.btnrow{display:flex;gap:6px;flex-wrap:wrap}
+.btnrow button{flex:1}
+.badge{align-self:flex-start;font:600 10px var(--mono);letter-spacing:.1em;text-transform:uppercase;padding:2px 7px;border-radius:99px;background:rgba(255,197,61,.15);color:var(--sun)}
+.real .badge{background:rgba(95,211,164,.15);color:var(--real)}
+#mini{top:calc(12px + env(safe-area-inset-top,0px));right:12px;padding:6px;border-radius:50%}
+#mini canvas{display:block;width:clamp(110px,22vw,180px);height:clamp(110px,22vw,180px);border-radius:50%}
+#help{left:12px;bottom:calc(12px + env(safe-area-inset-bottom,0px));padding:10px 12px;font:12px var(--mono);color:var(--muted);line-height:1.6}
+#help kbd{font:600 11px var(--mono);color:var(--fg);border:1px solid var(--line);border-radius:4px;padding:0 5px}
+#ach{right:12px;bottom:calc(12px + env(safe-area-inset-bottom,0px));padding:10px 12px;font:12px var(--mono);display:flex;flex-direction:column;gap:4px;min-width:170px}
+#ach .t{color:var(--muted);text-transform:uppercase;letter-spacing:.1em;font-size:10px}
+#ach .done{color:var(--real)} #ach .todo{color:var(--muted)}
+#toast{position:fixed;top:calc(18px + env(safe-area-inset-top,0px));left:50%;transform:translateX(-50%);display:flex;flex-direction:column;gap:8px;align-items:center;pointer-events:none;width:min(440px,calc(100vw - 32px))}
+.msg{background:var(--panel);border:1px solid var(--sun);color:var(--fg);padding:9px 14px;border-radius:8px;font:600 14px/1.35 var(--display);text-align:center;animation:pop 5s forwards}
+@keyframes pop{0%{opacity:0;transform:translateY(-8px)}6%{opacity:1;transform:none}88%{opacity:1}100%{opacity:0}}
+@media (prefers-reduced-motion:reduce){.msg{animation:none}}
+#touch{display:none}
+.touch #touch{display:block}
+.touch #help,.touch #ach{display:none}
+#joy{position:fixed;left:24px;bottom:calc(28px + env(safe-area-inset-bottom,0px));width:120px;height:120px;border-radius:50%;background:rgba(255,255,255,.08);border:1px solid var(--line);touch-action:none}
+#knob{position:absolute;left:50%;top:50%;width:50px;height:50px;margin:-25px 0 0 -25px;border-radius:50%;background:rgba(255,197,61,.7)}
+#tbtns{position:fixed;right:20px;bottom:calc(28px + env(safe-area-inset-bottom,0px));display:grid;grid-template-columns:repeat(2,64px);gap:10px}
+#tbtns button{height:64px;border-radius:50%;background:rgba(255,255,255,.1);border:1px solid var(--line);color:var(--fg);font:600 12px var(--display);touch-action:none}
+#tbtns button[aria-pressed=true]{background:var(--sun);color:#1a1300}
+#start{position:fixed;inset:0;display:grid;place-items:center;background:rgba(5,8,22,.55);padding:16px}
+#start .card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:22px;max-width:440px;display:flex;flex-direction:column;gap:12px}
+#start h2{font:800 clamp(26px,6vw,38px)/1.05 var(--display);margin:0;letter-spacing:-.02em;text-wrap:balance}
+#start h2 span{color:var(--sun)}
+#start p{margin:0;color:var(--muted);line-height:1.5;font-size:15px}
+#go{background:var(--sun);color:#1a1300;border:0;border-radius:10px;padding:13px;font:800 17px var(--display);cursor:pointer}
+button:focus-visible,select:focus-visible{outline:2px solid var(--sun);outline-offset:2px}
+</style></head><body>
+
+<div id="game"><canvas id="gl" aria-label="Mundo 3D da Terra"></canvas></div>
+
+<div class="hud" id="info">
+  <h1 id="ttl">Terra <span>Plana</span></h1>
+  <span class="badge" id="scaleBadge">Escala real · boneco de 1,80 m</span>
+  <button id="bGlobe" aria-pressed="false">Modo Terra Globo (T)</button>
+  <button id="bScale" aria-pressed="true">Voltar ao modo mini</button>
+  <div class="kv"><span>Hora (Brasília)</span><b id="iHora">--</b></div>
+  <div class="kv"><span>Posição</span><b id="iPos">--</b></div>
+  <div class="kv"><span>Altitude</span><b id="iAlt">--</b></div>
+  <div class="kv"><span>Velocidade</span><b id="iVel">--</b></div>
+  <div class="kv"><span id="iWallL">Até a Muralha</span><b id="iWall">--</b></div>
+  <div class="kv"><span>Chegada nesse ritmo</span><b id="iEta">--</b></div>
+  <div class="kv"><span>Estado</span><b id="iState">--</b></div>
+  <select id="tp" aria-label="Teleportar"><option value="">Teleportar para…</option></select>
+  <div class="btnrow">
+    <button id="bFly" aria-pressed="false">Voar (F)</button>
+    <button id="bElev" aria-pressed="false">Elevador (E)</button>
+    <button id="bFP" aria-pressed="true">3ª pessoa (V)</button>
+    <button id="bFast" aria-pressed="true">⏩ Tempo</button>
+  </div>
+  <button id="bDome" aria-pressed="false">Divisões do domo: desligadas (G)</button>
+</div>
+
+<div class="hud" id="mini"><canvas id="mm" width="360" height="360" aria-label="Minimapa"></canvas></div>
+
+<div class="hud" id="help">
+  <kbd>W A S D</kbd> andar · <kbd>Shift</kbd> correr/acelerar · <kbd>Espaço</kbd> pular<br>
+  <kbd>F</kbd> <span id="hF">voar</span> · <kbd>Espaço</kbd>/<kbd>C</kbd> subir/descer<br>
+  <kbd>T</kbd> plana/globo · <kbd>V</kbd> 1ª pessoa · <kbd>E</kbd> elevador · <kbd>R</kbd> escala · <kbd>G</kbd> domo<br>
+  arraste o mouse para girar a câmera · roda para zoom
+</div>
+
+<div class="hud" id="ach"><span class="t">Conquistas</span><div id="achList"></div></div>
+
+<div id="toast" aria-live="polite"></div>
+
+<div id="touch">
+  <div id="joy"><div id="knob"></div></div>
+  <div id="tbtns">
+    <button id="tRun" aria-pressed="false">Correr</button>
+    <button id="tJump">Pular</button>
+    <button id="tFly">Voar</button>
+    <button id="tDown">Descer</button>
+  </div>
+</div>
+
+<div id="start">
+  <div class="card">
+    <h2>Bem-vindo à <span>Terra Plana</span></h2>
+    <p>Você começa ao lado da Torre de TV de Brasília. O Cristo Redentor está no menu de teleporte. O Sol é um holofote girando a 5.000 km de altura. Explore o disco, ache a Muralha de Gelo e tente encostar no firmamento.</p>
+    <p>Aperte T ou o botão azul para trocar para a Terra Globo, uma esfera de verdade com dia e noite reais, e comparar os dois mundos.</p>
+    <p>Tudo está em escala real: você tem 1,80 m. Use F para pegar um avião ou um foguete e ir longe, ou aperte R para o modo mini, com um boneco de 73 km.</p>
+    <p id="ctlHint">Você começa em primeira pessoa. WASD para andar, Shift para correr, F para trocar de veículo, V para ver o boneco e o mouse para olhar em volta. À noite, olhe para o céu: as constelações estão lá.</p>
+    <button id="go">Jogar</button>
+  </div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+{
+const isTouch=matchMedia('(pointer:coarse)').matches;
+const $=id=>document.getElementById(id);
+if(isTouch){document.body.classList.add('touch');$('ctlHint').textContent='Joystick à esquerda para andar, botões à direita e arraste a tela para girar a câmera.';}
+
+// Tudo é calculado em km. A renderização converte: modo mini = 1 unidade a cada 13,3 km; escala real = 1 unidade por metro.
+const RK=20015, DOMEK=7000, SUNK=5000, SPOTK=9500, KMU=RK/1500, rad=Math.PI/180;
+const SM=1/KMU, SR=1000;
+// Terra globo
+const RE=6371, GEO=35786, MAXALT=100000, KMDEG=111.195;
+const TV_LL=[-15.7905,-47.8925], CR_LL=[-22.9519,-43.2105];
+
+const cities=[["Brasília",-15.8,-47.9],["São Paulo",-23.55,-46.63],["Rio de Janeiro",-22.9,-43.2],["Buenos Aires",-34.6,-58.4],["Santiago",-33.45,-70.67],["Lisboa",38.72,-9.14],["Londres",51.5,-0.13],["Nova York",40.71,-74],["Cairo",30.04,31.24],["Tóquio",35.68,139.69],["Sydney",-33.87,151.21],["Cidade do Cabo",-33.92,18.42],["Polo Norte",90,0]];
+const land=[
+[[12,-72],[10,-62],[5,-52],[0,-50],[-5,-35],[-8,-35],[-23,-42],[-34,-53],[-39,-62],[-52,-68],[-55,-68],[-50,-75],[-40,-73],[-18,-70],[-5,-81],[2,-79],[8,-77]],
+[[8,-77],[15,-92],[20,-105],[30,-115],[40,-124],[48,-125],[60,-140],[60,-147],[58,-158],[66,-166],[71,-157],[70,-140],[69,-115],[68,-95],[73,-80],[63,-75],[60,-65],[52,-56],[45,-62],[42,-70],[35,-76],[30,-81],[25,-80],[30,-85],[29,-95],[22,-97],[18,-95],[20,-87],[15,-84],[10,-83]],
+[[60,-44],[65,-40],[70,-22],[78,-18],[83,-35],[82,-60],[77,-70],[70,-55],[65,-52]],
+[[36,-9],[43,-9],[44,-1],[48,-4],[51,2],[54,8],[57,8],[59,5],[62,5],[70,20],[71,28],[69,40],[68,55],[73,70],[73,80],[76,100],[73,113],[72,130],[70,160],[66,180],[62,179],[60,165],[57,162],[52,157],[59,152],[54,137],[47,140],[42,132],[38,128],[35,127],[39,121],[31,122],[23,117],[21,108],[16,108],[10,106],[9,105],[1,104],[7,100],[13,100],[16,95],[22,91],[20,86],[15,80],[8,77],[20,73],[25,67],[25,57],[27,56],[24,52],[30,48],[22,59],[17,55],[13,45],[17,42],[28,34],[31,32],[37,36],[36,28],[40,26],[38,24],[40,20],[45,13],[41,16],[38,16],[44,8],[43,4],[38,0],[36,-5]],
+[[31,32],[32,20],[33,11],[37,10],[35,-1],[36,-6],[28,-13],[21,-17],[15,-17],[10,-14],[5,-8],[4,-2],[6,4],[4,9],[-1,9],[-6,12],[-12,14],[-17,12],[-23,14],[-29,16],[-34,18],[-34,26],[-30,31],[-25,35],[-15,40],[-10,40],[-3,40],[2,45],[11,51],[12,44],[15,40],[20,37],[28,33]],
+[[-11,142],[-17,140],[-12,136],[-12,131],[-15,129],[-14,126],[-20,119],[-22,114],[-26,113],[-31,115],[-35,117],[-34,123],[-31,131],[-35,136],[-38,140],[-39,146],[-37,150],[-33,152],[-28,153],[-24,151],[-19,147],[-15,145]],
+[[50,-5],[51,1],[53,0],[56,-2],[58,-5],[56,-6],[54,-3],[52,-5]],
+[[31,130],[34,131],[35,136],[36,140],[40,140],[41,141],[45,142],[43,145],[40,142],[35,140],[34,135]],
+[[-35,173],[-41,175],[-46,167],[-44,169],[-41,172]],
+[[-12,49],[-16,50],[-25,47],[-25,44],[-16,44]],
+[[5,95],[-6,106],[-3,104],[2,100]],[[7,117],[1,119],[-4,116],[1,109]],[[-3,131],[-8,138],[-10,150],[-6,147]]
+];
+const toK=(lat,lon)=>{const r=(90-lat)/180*RK;return [r*Math.sin(lon*rad),r*Math.cos(lon*rad)];};
+const toLL=(x,z)=>[90-Math.hypot(x,z)/RK*180, Math.atan2(x,z)/rad];
+const TVK=toK(...TV_LL), CRK=toK(...CR_LL);
+const eastRot=lon=>Math.atan2(Math.cos(lon*rad),-Math.sin(lon*rad));
+const sm=(a,b,x)=>{const t=Math.min(1,Math.max(0,(x-a)/(b-a)));return t*t*(3-2*t);};
+// relevo do Corcovado em metros, relativo ao Cristo
+function corH(dx,dz){const d=Math.hypot(dx,dz);if(d>1700)return -1;const n=1+(.13*Math.sin(dx*.009+1)*Math.cos(dz*.011)+.07*Math.sin(dx*.027+dz*.023))*Math.min(1,d/400);return Math.max(-1,704*Math.exp(-Math.pow(Math.max(0,d-18)/470,1.5))*n-2);}
+function groundH(x,z){if(st.mode!=='real')return 0;const dx=(x-CRK[0])*1000,dz=(z-CRK[1])*1000;if(Math.abs(dx)>1700||Math.abs(dz)>1700)return 0;return Math.max(0,corH(dx,dz))/1000;}
+// globo: distâncias e relevo por latitude/longitude
+function distLL(a1,o1,a2,o2){const p1=a1*rad,p2=a2*rad,dp=p2-p1,dl=(o2-o1)*rad;const h=Math.sin(dp/2)**2+Math.cos(p1)*Math.cos(p2)*Math.sin(dl/2)**2;return 2*RE*Math.asin(Math.min(1,Math.sqrt(h)));}
+function crOff(la,lo){return [(lo-CR_LL[1])*Math.cos(CR_LL[0]*rad)*KMDEG*1000,(la-CR_LL[0])*KMDEG*1000];}
+function gGroundH(la,lo){if(st.mode!=='real')return 0;const [dE,dN]=crOff(la,lo);if(Math.abs(dE)>1700||Math.abs(dN)>1700)return 0;return Math.max(0,corH(dE,-dN))/1000;}
+const antY=lo=>-70+2.5*Math.sin(lo*rad*3)+1.5*Math.sin(lo*rad*7+1);
+function llToVec(la,lo){la*=rad;lo*=rad;return new THREE.Vector3(Math.cos(la)*Math.cos(lo),Math.sin(la),-Math.cos(la)*Math.sin(lo));}
+
+// ---------- textura do disco e máscara de terra ----------
+const TS=2048,tex=document.createElement('canvas');tex.width=tex.height=TS;const tc=tex.getContext('2d');
+const MS=2048,mask=document.createElement('canvas');mask.width=mask.height=MS;const mc=mask.getContext('2d');
+const toC=(x,z,S)=>[(x/RK+1)/2*S,(z/RK+1)/2*S];
+(function paint(){
+  const g=tc.createRadialGradient(TS/2,TS/2,0,TS/2,TS/2,TS/2);g.addColorStop(0,'#1f6a8c');g.addColorStop(1,'#0d3550');
+  tc.fillStyle=g;tc.fillRect(0,0,TS,TS);
+  tc.lineWidth=3;tc.setLineDash([18,14]);
+  for(const [lat,c] of [[0,'rgba(255,255,255,.35)'],[23.44,'rgba(255,200,80,.35)'],[-23.44,'rgba(255,200,80,.35)']]){tc.strokeStyle=c;tc.beginPath();tc.arc(TS/2,TS/2,(90-lat)/180*TS/2,0,7);tc.stroke();}
+  tc.setLineDash([]);
+  mc.fillStyle='#000';mc.fillRect(0,0,MS,MS);mc.fillStyle='#fff';
+  for(const poly of land){
+    tc.beginPath();mc.beginPath();
+    poly.forEach(([la,lo],i)=>{const [x,z]=toK(la,lo);const p=toC(x,z,TS),q=toC(x,z,MS);if(i){tc.lineTo(...p);mc.lineTo(...q);}else{tc.moveTo(...p);mc.moveTo(...q);}});
+    tc.closePath();mc.closePath();
+    tc.strokeStyle='#d9c48a';tc.lineWidth=10;tc.stroke();tc.fillStyle='#5f8f45';tc.fill();mc.fill();
+  }
+  for(const k of [TVK,CRK]){const q=toC(k[0],k[1],MS);mc.beginPath();mc.arc(q[0],q[1],3,0,7);mc.fill();const p=toC(k[0],k[1],TS);tc.fillStyle='#5f8f45';tc.beginPath();tc.arc(p[0],p[1],3,0,7);tc.fill();}
+  for(let i=0;i<5000;i++){const x=Math.random()*TS,y=Math.random()*TS;tc.fillStyle=`rgba(${Math.random()<.5?'30,60,20':'140,160,80'},.12)`;tc.fillRect(x,y,6,6);}
+  tc.globalCompositeOperation='destination-in';tc.beginPath();tc.arc(TS/2,TS/2,TS/2,0,7);tc.fill();tc.globalCompositeOperation='source-over';
+})();
+const md=mc.getImageData(0,0,MS,MS).data;
+function isLand(x,z){const [px,py]=toC(x,z,MS);if(px<0||py<0||px>=MS||py>=MS)return false;const i=(Math.floor(py)*MS+Math.floor(px))*4;return md[i]>128;}
+// 0 = água, 1 = terra, 2 = gelo da Antártida (só no globo)
+function surfKind(la,lo){if(la<antY(lo))return 2;if(la>89.5)return 0;const [x,z]=toK(la,lo);return isLand(x,z)?1:0;}
+
+// ---------- textura do globo (equiretangular) ----------
+const EW=4096,EH=2048,etex=document.createElement('canvas');etex.width=EW;etex.height=EH;
+(function paintGlobe(){const ec=etex.getContext('2d');
+  const X=lo=>(lo+180)/360*EW,Y=la=>(90-la)/180*EH;
+  const g=ec.createLinearGradient(0,0,0,EH);g.addColorStop(0,'#174f6e');g.addColorStop(.5,'#1f6a8c');g.addColorStop(1,'#174f6e');ec.fillStyle=g;ec.fillRect(0,0,EW,EH);
+  for(const poly of land){ec.beginPath();poly.forEach(([la,lo],i)=>i?ec.lineTo(X(lo),Y(la)):ec.moveTo(X(lo),Y(la)));ec.closePath();ec.strokeStyle='#d9c48a';ec.lineWidth=6;ec.stroke();ec.fillStyle='#5f8f45';ec.fill();}
+  ec.beginPath();ec.moveTo(0,EH);for(let lo=-180;lo<=180;lo++)ec.lineTo(X(lo),Y(antY(lo)));ec.lineTo(EW,EH);ec.closePath();ec.fillStyle='#eef4ff';ec.fill();
+  ec.fillStyle='rgba(238,244,255,.8)';ec.fillRect(0,0,EW,Y(83));
+  for(let i=0;i<9000;i++){ec.fillStyle=`rgba(${Math.random()<.5?'30,60,20':'140,160,80'},.1)`;ec.fillRect(Math.random()*EW,Math.random()*EH,5,5);}
+})();
+
+// ---------- cena ----------
+const renderer=new THREE.WebGLRenderer({canvas:$('gl'),antialias:true,logarithmicDepthBuffer:true});
+renderer.setPixelRatio(Math.min(2,devicePixelRatio||1));
+const scene=new THREE.Scene();
+const DAY=new THREE.Color('#8cc2ec'),NIGHT=new THREE.Color('#060a1c'),SPACE=new THREE.Color('#000000'),skyCol=new THREE.Color();
+scene.background=skyCol;scene.fog=new THREE.Fog(skyCol,400,2600);
+const camera=new THREE.PerspectiveCamera(60,1,0.5,9000);
+const hemi=new THREE.HemisphereLight(0xaabbee,0x223322,0.32);scene.add(hemi);
+
+// worldG guarda o disco em km e é deslocado para o jogador ficar na origem (evita tremedeira na escala real)
+const worldG=new THREE.Group(),smallG=new THREE.Group(),realG=new THREE.Group();
+scene.add(worldG);worldG.add(smallG,realG);
+// globeG guarda a esfera em km; gira para o ponto do jogador ficar sempre no topo
+const globeG=new THREE.Group(),gReal=new THREE.Group();scene.add(globeG);globeG.add(gReal);
+const lam=c=>new THREE.MeshLambertMaterial({color:c});
+
+const groundTex=new THREE.CanvasTexture(tex);groundTex.anisotropy=8;
+const disk=new THREE.Mesh(new THREE.CircleGeometry(RK,256),new THREE.MeshLambertMaterial({map:groundTex}));
+disk.rotation.x=-Math.PI/2;worldG.add(disk);
+const iceMat=lam(0xe8f0ff);
+const iceRing=new THREE.Mesh(new THREE.RingGeometry(RK,RK*1.03,256),iceMat);iceRing.rotation.x=-Math.PI/2;iceRing.position.y=.0005;worldG.add(iceRing);
+// muralha exagerada (mini)
+{const w=new THREE.Mesh(new THREE.CylinderGeometry(RK+53,RK+53,934,200,1,true),new THREE.MeshLambertMaterial({color:0xdfe9fb,side:THREE.DoubleSide}));w.position.y=467;smallG.add(w);
+ const n=520,spikes=new THREE.InstancedMesh(new THREE.ConeGeometry(133,1,5),iceMat,n),m=new THREE.Matrix4();
+ for(let i=0;i<n;i++){const a=i/n*Math.PI*2,h=(60+Math.random()*90)*KMU,r=RK+(8+Math.random()*25)*KMU;
+  m.compose(new THREE.Vector3(Math.sin(a)*r,h/2,Math.cos(a)*r),new THREE.Quaternion().setFromEuler(new THREE.Euler((Math.random()-.5)*.2,0,(Math.random()-.5)*.2)),new THREE.Vector3(1+Math.random(),h,1+Math.random()));spikes.setMatrixAt(i,m);}
+ smallG.add(spikes);}
+// muralha de verdade: 60 m de gelo
+{const w=new THREE.Mesh(new THREE.CylinderGeometry(RK+.005,RK+.005,.06,6000,1,true),new THREE.MeshLambertMaterial({color:0xdfe9fb,side:THREE.DoubleSide}));w.position.y=.03;realG.add(w);}
+// domo e estrelas
+const domeGeo=new THREE.SphereGeometry(1,64,24,0,Math.PI*2,0,Math.PI/2);
+const dome=new THREE.Mesh(domeGeo,new THREE.MeshBasicMaterial({color:0x9fbfff,transparent:true,opacity:.07,side:THREE.BackSide,depthWrite:false,fog:false}));
+dome.scale.set(RK*1.03,DOMEK,RK*1.03);worldG.add(dome);
+const domeWire=new THREE.Mesh(domeGeo,new THREE.MeshBasicMaterial({color:0xbfd4ff,wireframe:true,transparent:true,opacity:.06,fog:false,depthWrite:false}));domeWire.scale.copy(dome.scale);worldG.add(domeWire);domeWire.visible=false;
+const starPos=[];for(let i=0;i<2500;i++){const u=Math.random(),th=Math.random()*Math.PI*2,phi=Math.acos(u*.95);starPos.push(Math.sin(phi)*Math.cos(th)*RK*1.02,Math.cos(phi)*DOMEK*.99,Math.sin(phi)*Math.sin(th)*RK*1.02);}
+const sg=new THREE.BufferGeometry();sg.setAttribute('position',new THREE.Float32BufferAttribute(starPos,3));
+const starMat=new THREE.PointsMaterial({color:0xc8d2e8,size:1.5,sizeAttenuation:false,transparent:true,opacity:.8,fog:false,depthWrite:false});
+worldG.add(new THREE.Points(sg,starMat));
+// árvores gigantes (mini)
+{const n=2600,trees=new THREE.InstancedMesh(new THREE.ConeGeometry(2.6*KMU,9*KMU,6),lam(0x2f6b34),n),m=new THREE.Matrix4();let k=0;
+ for(let t=0;t<40000&&k<n;t++){const a=Math.random()*Math.PI*2,r=Math.sqrt(Math.random())*RK*.97,x=Math.sin(a)*r,z=Math.cos(a)*r;if(!isLand(x,z))continue;
+  const s=.7+Math.random()*1.1;m.compose(new THREE.Vector3(x,4.5*KMU*s,z),new THREE.Quaternion(),new THREE.Vector3(s,s,s));trees.setMatrixAt(k++,m);}
+ trees.count=k;smallG.add(trees);}
+
+// ---------- o globo ----------
+const earthTex=new THREE.CanvasTexture(etex);earthTex.anisotropy=8;
+const earth=new THREE.Mesh(new THREE.SphereGeometry(RE,512,256),new THREE.MeshLambertMaterial({map:earthTex}));globeG.add(earth);
+const atmo=new THREE.Mesh(new THREE.SphereGeometry(RE*1.02,96,48),new THREE.MeshBasicMaterial({color:0x4fa3ff,transparent:true,opacity:.35,side:THREE.BackSide,blending:THREE.AdditiveBlending,depthWrite:false,fog:false}));globeG.add(atmo);
+const starsG2=new THREE.Group();scene.add(starsG2);
+const starMat2=new THREE.PointsMaterial({color:0xc8d2e8,size:1.5,sizeAttenuation:false,transparent:true,opacity:.8,fog:false,depthWrite:false});
+{const p=[];for(let i=0;i<4000;i++){const u=Math.random()*2-1,t=Math.random()*Math.PI*2,r=Math.sqrt(1-u*u);p.push(r*Math.cos(t)*2e5,u*2e5,r*Math.sin(t)*2e5);}
+ const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(p,3));starsG2.add(new THREE.Points(g,starMat2));}
+const sunDL=new THREE.DirectionalLight(0xfff1dc,1.25);scene.add(sunDL);
+// grupo em metros, apoiado no globo num ponto lat/lon: x = leste, y = para cima, z = sul
+function llGroup(la,lo){const g=new THREE.Group(),p=llToVec(la,lo),L=lo*rad,A=la*rad;
+  const e=new THREE.Vector3(-Math.sin(L),0,-Math.cos(L)),n=new THREE.Vector3(-Math.sin(A)*Math.cos(L),Math.cos(A),Math.sin(A)*Math.sin(L));
+  g.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(e,p,n.clone().negate()));g.position.copy(p).multiplyScalar(RE);g.scale.setScalar(1/SR);gReal.add(g);return g;}
+
+// ---------- cidades ----------
+function labelTex(text,color){const c=document.createElement('canvas');c.width=512;c.height=96;const g=c.getContext('2d');g.font='600 54px "Bricolage Grotesque",sans-serif';g.textAlign='center';g.fillStyle='rgba(5,8,22,.7)';const w=g.measureText(text).width+40;g.fillRect(256-w/2,10,w,76);g.fillStyle=color||'#ffc53d';g.fillText(text,256,68);return new THREE.CanvasTexture(c);}
+const pillarMat=new THREE.MeshLambertMaterial({color:0xffc53d,emissive:0x553300});
+const cityK=cities.map(([n,la,lo])=>{const [x,z]=toK(la,lo),t=labelTex(n);
+  const p=new THREE.Mesh(new THREE.CylinderGeometry(1.2*KMU,1.6*KMU,22*KMU,8),pillarMat);p.position.set(x,11*KMU,z);smallG.add(p);
+  const l=new THREE.Sprite(new THREE.SpriteMaterial({map:t,depthWrite:false}));l.scale.set(40*KMU,7.5*KMU,1);l.position.set(x,30*KMU,z);smallG.add(l);
+  const p2=new THREE.Mesh(new THREE.CylinderGeometry(.004,.007,.1,8),pillarMat);p2.position.set(x,.05,z);realG.add(p2);
+  const l2=new THREE.Sprite(new THREE.SpriteMaterial({map:t,depthWrite:false,sizeAttenuation:false,fog:false}));l2.scale.set(.2/SR,.0375/SR,1);l2.position.set(x,.13,z);realG.add(l2);
+  $('tp').add(new Option(n,n));return {n,x,z,l2,la,lo,t};});
+
+// ---------- marcos em escala real (medidas em metros) ----------
+const stone=lam(0xd8d5c4),concrete=lam(0xc9c4b8),steel=lam(0xb8bec8);
+function lmGroup([x,z],rotY){const g=new THREE.Group();g.position.set(x,0,z);g.scale.setScalar(1/SR);g.rotation.y=rotY||0;realG.add(g);return g;}
+function mesh(g,geo,mat,x,y,z){const m=new THREE.Mesh(geo,mat);m.position.set(x,y,z);g.add(m);return m;}
+function beam(g,a,b,r,mat){const va=new THREE.Vector3(...a),vb=new THREE.Vector3(...b);const m=new THREE.Mesh(new THREE.CylinderGeometry(r,r,va.distanceTo(vb),6),mat);m.position.copy(va).add(vb).multiplyScalar(.5);m.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),vb.clone().sub(va).normalize());g.add(m);}
+function lmLabel(g,text,y){const l=new THREE.Sprite(new THREE.SpriteMaterial({map:labelTex(text),depthWrite:false,sizeAttenuation:false,fog:false}));l.scale.set(.24,.045,1);l.position.y=y;g.add(l);return l;}
+// Torre de TV de Brasília: 224 m, mirante a 75 m
+function buildTV(tvG){const ang=i=>i*Math.PI*2/3+Math.PI/6,P=(i,r,y)=>[Math.cos(ang(i))*r,y,Math.sin(ang(i))*r],rw=y=>9-(y-25)/185*7.5;
+ for(let i=0;i<3;i++){beam(tvG,P(i,24,0),P(i,9,25),1.8,concrete);mesh(tvG,new THREE.BoxGeometry(6,1,6),concrete,...P(i,24,.5));}
+ mesh(tvG,new THREE.CylinderGeometry(15,13,3,3),concrete,0,26.5,0).rotation.y=Math.PI;
+ for(let y=25;y<210;y+=12){const y2=Math.min(210,y+12);
+   for(let i=0;i<3;i++){const j=(i+1)%3;
+     beam(tvG,P(i,rw(y),y),P(i,rw(y2),y2),.45,steel);
+     beam(tvG,P(i,rw(y2),y2),P(j,rw(y2),y2),.25,steel);
+     beam(tvG,P(i,rw(y),y),P(j,rw(y2),y2),.18,steel);
+     beam(tvG,P(j,rw(y),y),P(i,rw(y2),y2),.18,steel);}}
+ mesh(tvG,new THREE.CylinderGeometry(11,11,5,24),new THREE.MeshLambertMaterial({color:0x6f9fc4,transparent:true,opacity:.8}),0,75,0);
+ mesh(tvG,new THREE.CylinderGeometry(12,12,.8,24),concrete,0,77.9,0);
+ mesh(tvG,new THREE.CylinderGeometry(12,12,.8,24),concrete,0,72.1,0);
+ beam(tvG,[0,205,0],[0,224,0],.5,lam(0xe0503a));
+ mesh(tvG,new THREE.SphereGeometry(.9,10,8),new THREE.MeshBasicMaterial({color:0xff3b3b}),0,224,0);}
+// Corcovado (704 m): malha de relevo, feita uma vez e usada nos dois mundos
+let corMesh=null;
+function buildCorcovado(g){if(!corMesh){const N=160,S=3300,geo=new THREE.PlaneGeometry(S,S,N,N);geo.rotateX(-Math.PI/2);
+ const pos=geo.attributes.position,col=[],cA=new THREE.Color(0x3d6b31),cB=new THREE.Color(0x7d7a6c),t=new THREE.Color();
+ for(let i=0;i<pos.count;i++){const h=corH(pos.getX(i),pos.getZ(i));pos.setY(i,h);t.copy(cA).lerp(cB,Math.min(1,Math.max(0,(h-520)/150)));col.push(t.r,t.g,t.b);}
+ geo.setAttribute('color',new THREE.Float32BufferAttribute(col,3));geo.computeVertexNormals();
+ corMesh=new THREE.Mesh(geo,new THREE.MeshLambertMaterial({vertexColors:true,flatShading:true}));g.add(corMesh);}
+ else g.add(new THREE.Mesh(corMesh.geometry,corMesh.material));}
+// Cristo Redentor (30 m + 8 m de pedestal), de frente para +z
+function buildCristo(crS){const y0=702,b=y0+8;
+ mesh(crS,new THREE.CylinderGeometry(20,22,4,32),concrete,0,y0-2,0);
+ mesh(crS,new THREE.CylinderGeometry(4.6,4.9,8,8),stone,0,y0+4,0);
+ mesh(crS,new THREE.CylinderGeometry(2.7,3.4,20,18),stone,0,b+10,0).scale.z=.72;
+ for(let i=-2;i<=2;i++)mesh(crS,new THREE.BoxGeometry(.35,19,.5),stone,i*1.05,b+9.8,2.3);
+ mesh(crS,new THREE.BoxGeometry(6.4,3.2,3),stone,0,b+21.4,0);
+ mesh(crS,new THREE.BoxGeometry(28,2.1,2.3),stone,0,b+22.3,0);
+ for(const sx of [-1,1])mesh(crS,new THREE.BoxGeometry(1.4,2.4,1.2),stone,sx*14.4,b+21.9,0);
+ mesh(crS,new THREE.CylinderGeometry(.9,1,1.4,10),stone,0,b+23.6,0);
+ mesh(crS,new THREE.SphereGeometry(1.55,16,12),stone,0,b+25.7,.1).scale.y=1.25;}
+// no disco
+const tvG=lmGroup(TVK);buildTV(tvG);const tvLabel=lmLabel(tvG,'Torre de TV · 224 m',240);
+const crG=lmGroup(CRK);buildCorcovado(crG);
+const crS=lmGroup(CRK,eastRot(CR_LL[1]));buildCristo(crS);const crLabel=lmLabel(crS,'Cristo Redentor · 38 m',752);
+// no globo
+const gTV=llGroup(...TV_LL);buildTV(gTV);const gTvLabel=lmLabel(gTV,'Torre de TV · 224 m',240);
+const gCor=llGroup(...CR_LL);buildCorcovado(gCor);
+const gCr=llGroup(...CR_LL);{const inner=new THREE.Group();inner.rotation.y=Math.PI/2;gCr.add(inner);buildCristo(inner);}
+const gCrLabel=lmLabel(gCr,'Cristo Redentor · 38 m',752);
+const gLabels=cityK.map(ct=>{const sp=new THREE.Sprite(new THREE.SpriteMaterial({map:ct.t,depthWrite:false,sizeAttenuation:false,fog:false}));globeG.add(sp);
+  const pg=llGroup(ct.la,ct.lo);mesh(pg,new THREE.CylinderGeometry(4,7,100,8),pillarMat,0,50,0);return {sp,v:llToVec(ct.la,ct.lo)};});
+
+const SPOTS=[
+ {n:'Torre de TV de Brasília',k:TVK,u:[Math.SQRT1_2,Math.SQRT1_2],off:.35,pitch:-.15,ll:TV_LL,pb:225,goff:.35},
+ {n:'Cristo Redentor (Corcovado)',k:CRK,u:[Math.cos(CR_LL[1]*rad),-Math.sin(CR_LL[1]*rad)],off:.03,pitch:-.45,ll:CR_LL,pb:90,goff:.03},
+ {n:'Polo Sul (Muralha de Gelo)',k:toK(-90,-60),u:[-Math.sin(-60*rad),-Math.cos(-60*rad)],off:.15,pitch:-.1,ll:[-90,0],pb:0,goff:0,gmsg:'No globo, o Polo Sul é um ponto no meio do gelo da Antártida. Não existe muralha.'}];
+SPOTS.forEach(p=>$('tp').add(new Option('📍 '+p.n,p.n)));
+function goSpot(p){st.x=p.k[0]+p.u[0]*p.off;st.z=p.k[1]+p.u[1]*p.off;st.yaw=Math.atan2(p.u[0],p.u[1]);st.face=st.yaw+Math.PI;st.pitch=st.fp?0:p.pitch;st.vy=0;if(st.veh==='foot'||st.veh==='elevator')st.y=groundH(st.x,st.z);}
+function goSpotG(p){const [la0,lo0]=p.ll;let la=la0,lo=lo0;
+  if(p.goff>0){la=la0+p.goff*Math.cos(p.pb*rad)/KMDEG;lo=lo0+p.goff*Math.sin(p.pb*rad)/(KMDEG*Math.cos(la0*rad));}
+  setQ(la,lo);const b=(p.pb+180)*rad,dx=Math.sin(b),dz=-Math.cos(b);
+  st.yaw=Math.atan2(-dx,-dz);st.face=st.yaw+Math.PI;st.pitch=st.fp?0:p.pitch;st.vy=0;if(st.veh==='foot'||st.veh==='elevator')st.y=gGroundH(la,lo);}
+
+
+// ---------- estrelas e constelações (ascensão reta em horas, declinação em graus, magnitude) ----------
+const STARS={Betelgeuse:[5.919,7.41,.5],Rigel:[5.242,-8.2,.1],Bellatrix:[5.419,6.35,1.6],Saiph:[5.796,-9.67,2.1],Alnitak:[5.679,-1.94,1.8],Alnilam:[5.604,-1.2,1.7],Mintaka:[5.533,-.3,2.2],Meissa:[5.585,9.93,3.4],
+ Dubhe:[11.062,61.75,1.8],Merak:[11.031,56.38,2.4],Phecda:[11.897,53.69,2.4],Megrez:[12.257,57.03,3.3],Alioth:[12.9,55.96,1.8],Mizar:[13.399,54.93,2.2],Alkaid:[13.792,49.31,1.9],
+ Polaris:[2.53,89.26,2],Kochab:[14.845,74.16,2.1],Pherkad:[15.345,71.83,3],Yildun:[17.537,86.59,4.4],EpsUMi:[16.766,82.04,4.2],ZetaUMi:[15.734,77.79,4.3],EtaUMi:[16.292,75.76,5],
+ Caph:[.153,59.15,2.3],Schedar:[.675,56.54,2.2],GamCas:[.945,60.72,2.4],Ruchbah:[1.43,60.24,2.7],Segin:[1.907,63.67,3.4],
+ Acrux:[12.443,-63.1,.8],Mimosa:[12.795,-59.69,1.3],Gacrux:[12.519,-57.11,1.6],DelCru:[12.252,-58.75,2.8],EpsCru:[12.356,-60.4,3.6],AlfaCen:[14.66,-60.83,-.3],Hadar:[14.064,-60.37,.6],
+ Antares:[16.49,-26.43,1],Graffias:[16.091,-19.81,2.6],Dschubba:[16.006,-22.62,2.3],PiSco:[15.981,-26.11,2.9],SigSco:[16.353,-25.59,2.9],TauSco:[16.598,-28.22,2.8],EpsSco:[16.836,-34.29,2.3],MuSco:[16.864,-38.05,3],ZetSco:[16.91,-42.36,3.6],EtaSco:[17.203,-43.24,3.3],Sargas:[17.622,-43,1.9],IotSco:[17.793,-40.13,3],KapSco:[17.708,-39.03,2.4],Shaula:[17.56,-37.1,1.6],Lesath:[17.513,-37.3,2.7],
+ Regulus:[10.14,11.97,1.4],EtaLeo:[10.122,16.76,3.5],Algieba:[10.333,19.84,2],Adhafera:[10.278,23.42,3.4],MuLeo:[9.879,26.01,3.9],EpsLeo:[9.764,23.77,3],Zosma:[11.235,20.52,2.6],Chertan:[11.237,15.43,3.3],Denebola:[11.818,14.57,2.1],
+ Deneb:[20.69,45.28,1.3],Sadr:[20.37,40.26,2.2],Albireo:[19.512,27.96,3.1],Gienah:[20.77,33.97,2.5],DelCyg:[19.75,45.13,2.9],
+ Vega:[18.616,38.78,0],ZetLyr:[18.746,37.6,4.3],Sheliak:[18.835,33.36,3.5],Sulafat:[18.982,32.69,3.3],DelLyr:[18.908,36.9,4.3],
+ Altair:[19.846,8.87,.8],Tarazed:[19.771,10.61,2.7],Alshain:[19.922,6.41,3.7],
+ Aldebaran:[4.599,16.51,.9],Elnath:[5.438,28.61,1.7],ZetTau:[5.627,21.14,3],Alcyone:[3.791,24.11,2.9],GamTau:[4.33,15.63,3.7],EpsTau:[4.477,19.18,3.5],
+ Sirius:[6.752,-16.72,-1.5],Mirzam:[6.378,-17.96,2],Adhara:[6.977,-28.97,1.5],Wezen:[7.14,-26.39,1.8],Aludra:[7.402,-29.3,2.4],Furud:[6.338,-30.06,3],
+ Castor:[7.577,31.89,1.6],Pollux:[7.755,28.03,1.1],Alhena:[6.629,16.4,1.9],Mebsuta:[6.732,25.13,3],Tejat:[6.383,22.51,2.9],Wasat:[7.335,21.98,3.5],
+ Canopus:[6.399,-52.7,-.7],Arcturus:[14.261,19.18,0],Spica:[13.42,-11.16,1],Procyon:[7.655,5.22,.4],Capella:[5.278,46,.1],Achernar:[1.629,-57.24,.5],Fomalhaut:[22.961,-29.62,1.2]};
+const CONST=[
+ {n:'Órion',at:[5.55,4],l:[['Meissa','Betelgeuse'],['Meissa','Bellatrix'],['Betelgeuse','Bellatrix'],['Betelgeuse','Alnitak'],['Bellatrix','Mintaka'],['Mintaka','Alnilam'],['Alnilam','Alnitak'],['Alnitak','Saiph'],['Mintaka','Rigel']]},
+ {n:'Ursa Maior',at:[12.2,60],l:[['Dubhe','Merak'],['Merak','Phecda'],['Phecda','Megrez'],['Megrez','Dubhe'],['Megrez','Alioth'],['Alioth','Mizar'],['Mizar','Alkaid']]},
+ {n:'Ursa Menor',at:[16,80],l:[['Polaris','Yildun'],['Yildun','EpsUMi'],['EpsUMi','ZetaUMi'],['ZetaUMi','Kochab'],['Kochab','Pherkad'],['Pherkad','EtaUMi'],['EtaUMi','ZetaUMi']]},
+ {n:'Cassiopeia',at:[1,65.5],l:[['Caph','Schedar'],['Schedar','GamCas'],['GamCas','Ruchbah'],['Ruchbah','Segin']]},
+ {n:'Cruzeiro do Sul',at:[12.5,-54.5],l:[['Acrux','Gacrux'],['Mimosa','DelCru']]},
+ {n:'Centauro',at:[14.3,-56.5],l:[['Hadar','AlfaCen']]},
+ {n:'Escorpião',at:[16.9,-30.5],l:[['Graffias','Dschubba'],['Dschubba','PiSco'],['Dschubba','SigSco'],['SigSco','Antares'],['Antares','TauSco'],['TauSco','EpsSco'],['EpsSco','MuSco'],['MuSco','ZetSco'],['ZetSco','EtaSco'],['EtaSco','Sargas'],['Sargas','IotSco'],['IotSco','KapSco'],['KapSco','Shaula'],['Shaula','Lesath']]},
+ {n:'Leão',at:[10.7,24],l:[['Regulus','EtaLeo'],['EtaLeo','Algieba'],['Algieba','Adhafera'],['Adhafera','MuLeo'],['MuLeo','EpsLeo'],['Algieba','Zosma'],['Zosma','Denebola'],['Denebola','Chertan'],['Chertan','Regulus']]},
+ {n:'Cisne',at:[20.3,49],l:[['Deneb','Sadr'],['Sadr','Albireo'],['DelCyg','Sadr'],['Sadr','Gienah']]},
+ {n:'Lira',at:[18.8,41.5],l:[['Vega','ZetLyr'],['ZetLyr','Sheliak'],['Sheliak','Sulafat'],['Sulafat','DelLyr'],['DelLyr','ZetLyr']]},
+ {n:'Águia',at:[19.85,13],l:[['Tarazed','Altair'],['Altair','Alshain']]},
+ {n:'Touro',at:[4.9,23],l:[['ZetTau','Aldebaran'],['Aldebaran','GamTau'],['GamTau','EpsTau'],['EpsTau','Elnath']]},
+ {n:'Cão Maior',at:[6.9,-21.5],l:[['Sirius','Mirzam'],['Sirius','Wezen'],['Wezen','Adhara'],['Wezen','Aludra'],['Adhara','Furud']]},
+ {n:'Gêmeos',at:[7.1,30],l:[['Castor','Mebsuta'],['Mebsuta','Tejat'],['Pollux','Wasat'],['Wasat','Alhena'],['Castor','Pollux']]}];
+const STAR_NAMES=[['Sirius','Sirius'],['Canopus','Canopus'],['Polaris','Polaris'],['Betelgeuse','Betelgeuse'],['Rigel','Rigel'],['Vega','Vega'],['Antares','Antares'],['Arcturus','Arcturus'],['AlfaCen','Alfa Centauri'],['Aldebaran','Aldebaran'],['Alcyone','Plêiades'],['Spica','Spica'],['Procyon','Procyon'],['Capella','Capella'],['Achernar','Achernar'],['Altair','Altair'],['Deneb','Deneb'],['Alnilam','Três Marias']];
+const RA_SUN=196.6; // ascensão reta do Sol em 11 de outubro, em graus
+function makeSky(pos){const g=new THREE.Group(),mats=[],labels=[],bk=[[],[],[]];
+  for(const k in STARS){const [ra,de,m]=STARS[k],v=pos(ra*15,de);bk[m<1?0:m<2.5?1:2].push(v.x,v.y,v.z);}
+  [7,4.6,3.2].forEach((sz,i)=>{const geo=new THREE.BufferGeometry();geo.setAttribute('position',new THREE.Float32BufferAttribute(bk[i],3));const mt=new THREE.PointsMaterial({color:0xfff6e8,size:sz,sizeAttenuation:false,transparent:true,depthWrite:false,fog:false});mats.push([mt,1]);g.add(new THREE.Points(geo,mt));});
+  const lp=[];for(const c of CONST)for(const [a,b] of c.l){const A=STARS[a],B=STARS[b],va=pos(A[0]*15,A[1]),vb=pos(B[0]*15,B[1]);lp.push(va.x,va.y,va.z,vb.x,vb.y,vb.z);}
+  const lg=new THREE.BufferGeometry();lg.setAttribute('position',new THREE.Float32BufferAttribute(lp,3));const lm=new THREE.LineBasicMaterial({color:0xa9c8ff,transparent:true,opacity:.75,depthWrite:false,fog:false});mats.push([lm,.75]);g.add(new THREE.LineSegments(lg,lm));
+  const lab=(t,col,ra,de)=>{const sp=new THREE.Sprite(new THREE.SpriteMaterial({map:labelTex(t,col),depthWrite:false,sizeAttenuation:false,fog:false,transparent:true}));sp.position.copy(pos(ra*15,de));g.add(sp);labels.push(sp);};
+  for(const c of CONST)lab(c.n,'#9fc3ff',c.at[0],c.at[1]);
+  for(const [k,t] of STAR_NAMES){const [ra,de]=STARS[k];lab(t,'#ffffff',ra,de-2);}
+  return {g,setAlpha(a){for(const [m,b] of mats)m.opacity=a*b;for(const l of labels)l.material.opacity=a*.9;},setScale(s){for(const l of labels)l.scale.set(.22/s,.041/s,1);}};}
+// no disco: as estrelas ficam presas no domo e giram em volta de Polaris
+const skyF=makeSky((raD,de)=>{const [x,z]=toK(de,raD-RA_SUN),r=Math.hypot(x,z);return new THREE.Vector3(x,DOMEK*Math.sqrt(Math.max(0,1-(r/(RK*1.03))**2))*.985,z);});
+worldG.add(skyF.g);
+// no globo: esfera celeste de verdade, que gira com o céu
+const skyG=makeSky((raD,de)=>llToVec(de,raD-RA_SUN).multiplyScalar(1.9e5));starsG2.add(skyG.g);
+// sol e lua do disco (o sol plano tem ~51 km de diâmetro)
+const sunMesh=new THREE.Mesh(new THREE.SphereGeometry(1,24,16),new THREE.MeshBasicMaterial({color:0xffd659,fog:false}));worldG.add(sunMesh);
+const glowC=document.createElement('canvas');glowC.width=glowC.height=128;{const g=glowC.getContext('2d'),r=g.createRadialGradient(64,64,0,64,64,64);r.addColorStop(0,'rgba(255,220,120,.9)');r.addColorStop(1,'rgba(255,200,80,0)');g.fillStyle=r;g.fillRect(0,0,128,128);}
+const glowMat=new THREE.SpriteMaterial({map:new THREE.CanvasTexture(glowC),blending:THREE.AdditiveBlending,depthWrite:false,fog:false});
+const glow=new THREE.Sprite(glowMat);glow.scale.set(9,9,1);sunMesh.add(glow);
+const sunLight=new THREE.SpotLight(0xfff1c8,1.55,0,Math.atan(SPOTK/SUNK),.55,0);worldG.add(sunLight,sunLight.target);
+const moonMesh=new THREE.Mesh(new THREE.SphereGeometry(1,24,16),new THREE.MeshBasicMaterial({color:0xd9dde8,fog:false}));worldG.add(moonMesh);
+const moonLight=new THREE.SpotLight(0x9fb4ff,.35,0,Math.atan(7300/SUNK),.7,0);worldG.add(moonLight,moonLight.target);
+// sol e lua do globo: o Sol real fica a 150 milhões de km; aqui ele é desenhado mais perto, com o mesmo tamanho aparente (0,53°)
+const gSun=new THREE.Mesh(new THREE.SphereGeometry(1,24,16),new THREE.MeshBasicMaterial({color:0xffe9a8,fog:false}));gSun.add(new THREE.Sprite(glowMat));gSun.children[0].scale.set(9,9,1);scene.add(gSun);
+const gMoon=new THREE.Mesh(new THREE.SphereGeometry(1,24,16),new THREE.MeshLambertMaterial({color:0xd9dde8,emissive:0x222222,fog:false}));scene.add(gMoon);
+
+// ---------- detalhes de perto (só escala real, em metros) ----------
+function noiseTex(base,spot){const c=document.createElement('canvas');c.width=c.height=128;const g=c.getContext('2d');g.fillStyle=base;g.fillRect(0,0,128,128);
+  for(let i=0;i<900;i++){g.fillStyle=spot[i%spot.length];g.globalAlpha=.25;g.fillRect(Math.random()*128,Math.random()*128,2+Math.random()*4,2+Math.random()*4);}
+  const t=new THREE.CanvasTexture(c);t.wrapS=t.wrapT=THREE.RepeatWrapping;t.anisotropy=8;return t;}
+const TILE=12,PLANE=16000;
+const grassT=noiseTex('#5f8f45',['#3e6b2c','#79a756','#8a9a4a']),waterT=noiseTex('#1b5a7c',['#2a7aa0','#124a68','#3c8fb5']);
+[grassT,waterT].forEach(t=>t.repeat.set(PLANE/TILE,PLANE/TILE));
+const detail=new THREE.Mesh(new THREE.PlaneGeometry(PLANE,PLANE),new THREE.MeshLambertMaterial({map:grassT}));detail.rotation.x=-Math.PI/2;scene.add(detail);
+// no globo: uma calota curva de 150 km em volta do jogador, colorida por terra, água e gelo
+const capTex=noiseTex('#ffffff',['#c9c9c9','#e8e8e8','#b5b5b5']);
+const cap=(()=>{const NR=60,NA=72,CRAD=150000,RM=RE*1000,pos=[],uv=[],col=[],idx=[];
+ for(let i=0;i<=NR;i++){const r=CRAD*(i/NR)**2,y=-(RM-Math.sqrt(RM*RM-r*r));for(let a=0;a<NA;a++){const t=a/NA*Math.PI*2,x=r*Math.cos(t),z=r*Math.sin(t);pos.push(x,y,z);uv.push(x/TILE,-z/TILE);col.push(.37,.56,.27);}}
+ for(let i=0;i<NR;i++)for(let a=0;a<NA;a++){const a2=(a+1)%NA,p0=i*NA+a,p1=i*NA+a2,p2=(i+1)*NA+a,p3=(i+1)*NA+a2;idx.push(p0,p1,p2,p1,p3,p2);}
+ const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));g.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));g.setAttribute('color',new THREE.Float32BufferAttribute(col,3));g.setIndex(idx);g.computeVertexNormals();
+ return new THREE.Mesh(g,new THREE.MeshLambertMaterial({map:capTex,vertexColors:true}));})();
+scene.add(cap);
+const KCOL=[[.11,.35,.49],[.37,.56,.27],[.9,.94,1]];
+let capLL=null;
+function updateCap(ll){const nH=northLocal(),pos=cap.geometry.attributes.position,col=cap.geometry.attributes.color,cl=Math.max(.02,Math.cos(ll[0]*rad));
+ for(let i=0;i<pos.count;i++){const x=pos.getX(i),z=pos.getZ(i),nm=x*nH.x+z*nH.z,em=-x*nH.z+z*nH.x;const c=KCOL[surfKind(ll[0]+nm/(KMDEG*1000),ll[1]+em/(KMDEG*1000*cl))];col.setXYZ(i,c[0],c[1],c[2]);}
+ col.needsUpdate=true;capLL=ll.slice();}
+const CELL=100,CR=9,PER=5,treeN=(2*CR+1)**2*PER;
+const realTrees=new THREE.InstancedMesh(new THREE.ConeGeometry(3,11,7),lam(0x2f6b34),treeN);
+const trunks=new THREE.InstancedMesh(new THREE.CylinderGeometry(.35,.45,2.5,6),lam(0x6b4a2b),treeN);
+const localG=new THREE.Group();localG.add(realTrees,trunks);scene.add(localG);
+let chunk={ix:1e9,iz:1e9,w:''};
+function hash(a,b,c){let h=Math.imul(a|0,374761393)^Math.imul(b|0,668265263)^Math.imul(c|0,2147483647);h=Math.imul(h^(h>>>13),1274126177);return ((h^(h>>>16))>>>0)/4294967296;}
+function buildChunk(ix,iz,xm,zm,w,ll){chunk={ix,iz,w};const m=new THREE.Matrix4(),q=new THREE.Quaternion();let k=0;
+  const nH=w==='globe'?northLocal():null,cl=ll?Math.max(.02,Math.cos(ll[0]*rad)):1;
+  for(let a=-CR;a<=CR;a++)for(let b=-CR;b<=CR;b++)for(let p=0;p<PER;p++){
+    const cx=ix+a,cz=iz+b;if(hash(cx,cz,p+40)<.35)continue;
+    const lx=a*CELL+hash(cx,cz,p*2)*CELL,lz=b*CELL+hash(cx,cz,p*2+1)*CELL,ax=ix*CELL+lx,az=iz*CELL+lz;let gh;
+    if(w==='globe'){const ox=ax-xm,oz=az-zm,nm=ox*nH.x+oz*nH.z,em=-ox*nH.z+oz*nH.x,la=ll[0]+nm/(KMDEG*1000),lo=ll[1]+em/(KMDEG*1000*cl);
+      if(surfKind(la,lo)!==1)continue;if(distLL(la,lo,...TV_LL)<.25||distLL(la,lo,...CR_LL)<.06)continue;gh=gGroundH(la,lo)*1000;}
+    else{const wx=ax/1000,wz=az/1000;if(!isLand(wx,wz))continue;if(Math.hypot(wx-TVK[0],wz-TVK[1])<.25||Math.hypot(wx-CRK[0],wz-CRK[1])<.06)continue;gh=groundH(wx,wz)*1000;}
+    const s=.6+hash(cx,cz,p+90)*.9;
+    m.compose(new THREE.Vector3(lx,gh+(2.5+5.5)*s,lz),q,new THREE.Vector3(s,s,s));realTrees.setMatrixAt(k,m);
+    m.compose(new THREE.Vector3(lx,gh+1.25*s,lz),q,new THREE.Vector3(s,s,s));trunks.setMatrixAt(k,m);k++;}
+  realTrees.count=trunks.count=k;realTrees.instanceMatrix.needsUpdate=trunks.instanceMatrix.needsUpdate=true;}
+
+// ---------- boneco e veículos ----------
+const hero=new THREE.Group();scene.add(hero);
+const body=new THREE.Group();hero.add(body);
+const box=(w,h,d,c)=>new THREE.Mesh(new THREE.BoxGeometry(w,h,d),lam(c));
+const torso=box(1.6,2,0.9,0xe0503a);torso.position.y=3.1;body.add(torso);
+const head=box(1.1,1.1,1.1,0xf1c27d);head.position.y=4.7;body.add(head);
+const cap2=box(1.2,.35,1.5,0x1d3d7a);cap2.position.set(0,5.35,.15);body.add(cap2);
+const eyeL=box(.15,.15,.05,0x111111),eyeR=eyeL.clone();eyeL.position.set(-.25,4.8,.56);eyeR.position.set(.25,4.8,.56);body.add(eyeL,eyeR);
+function limb(w,h,c,x,y){const pv=new THREE.Group();pv.position.set(x,y,0);const m=box(w,h,w,c);m.position.y=-h/2;pv.add(m);body.add(pv);return pv;}
+const armL=limb(.5,1.9,0xf1c27d,-1.05,4),armR=limb(.5,1.9,0xf1c27d,1.05,4),legL=limb(.65,2.1,0x2b3a55,-.42,2.1),legR=limb(.65,2.1,0x2b3a55,.42,2.1);
+// avião (~32 m) e foguete (~22 m), medidas em metros
+const plane=new THREE.Group();{const w=lam(0xf2f4f8),r=lam(0xe0503a);
+  const f=new THREE.Mesh(new THREE.CylinderGeometry(1.9,1.6,32,12),w);f.rotation.x=Math.PI/2;plane.add(f);
+  const nose=new THREE.Mesh(new THREE.ConeGeometry(1.9,4,12),w);nose.rotation.x=Math.PI/2;nose.position.z=18;plane.add(nose);
+  const wing=box(34,.5,5,0xdfe3ea);wing.position.set(0,-.6,1);plane.add(wing);
+  const tail=box(11,.4,3,0xdfe3ea);tail.position.set(0,.4,-14);plane.add(tail);
+  const fin=box(.4,6,4,0xe0503a);fin.position.set(0,3.4,-14);plane.add(fin);
+  const stripe=new THREE.Mesh(new THREE.CylinderGeometry(1.95,1.95,1.2,12),r);stripe.rotation.x=Math.PI/2;stripe.position.z=9;plane.add(stripe);
+  plane.position.y=2;}
+hero.add(plane);
+const rocket=new THREE.Group();{const w=lam(0xf2f4f8);
+  const b=new THREE.Mesh(new THREE.CylinderGeometry(1.8,1.8,16,16),w);b.position.y=8;rocket.add(b);
+  const n=new THREE.Mesh(new THREE.ConeGeometry(1.8,5,16),lam(0xe0503a));n.position.y=18.5;rocket.add(n);
+  for(let i=0;i<4;i++){const fn=box(.3,4,3,0xe0503a);const a=i*Math.PI/2;fn.position.set(Math.sin(a)*2.2,2,Math.cos(a)*2.2);fn.rotation.y=a;rocket.add(fn);}
+  const flame=new THREE.Mesh(new THREE.ConeGeometry(1.4,7,12),new THREE.MeshBasicMaterial({color:0xffa53d,fog:false}));flame.rotation.x=Math.PI;flame.position.y=-3.5;flame.name='flame';rocket.add(flame);}
+hero.add(rocket);
+const elev=new THREE.Group();{const glass=new THREE.MeshLambertMaterial({color:0x9fd8ff,transparent:true,opacity:.22,side:THREE.DoubleSide,depthWrite:false});
+  const glassFloor=new THREE.Mesh(new THREE.BoxGeometry(2.3,.08,2.3),new THREE.MeshLambertMaterial({color:0xbfe6ff,transparent:true,opacity:.3,depthWrite:false}));glassFloor.position.y=-.04;elev.add(glassFloor);
+  for(const [w,d,x,z] of [[2.4,.1,0,1.15],[2.4,.1,0,-1.15],[.1,2.4,1.15,0],[.1,2.4,-1.15,0]]){const f=box(w,.12,d,0x8a93a6);f.position.set(x,-.06,z);elev.add(f);}
+  const roof=box(2.4,.15,2.4,0x5a6274);roof.position.y=2.6;elev.add(roof);
+  for(const [x,z] of [[-1.15,-1.15],[1.15,-1.15],[-1.15,1.15],[1.15,1.15]]){const p=box(.1,2.6,.1,0x8a93a6);p.position.set(x,1.3,z);elev.add(p);}
+  const gw=new THREE.Mesh(new THREE.BoxGeometry(2.3,2.5,2.3),glass);gw.position.y=1.25;elev.add(gw);
+  const lamp=new THREE.Mesh(new THREE.BoxGeometry(.6,.05,.6),new THREE.MeshBasicMaterial({color:0xfff3c4}));lamp.position.y=2.5;elev.add(lamp);}
+hero.add(elev);
+const rails=new THREE.Group();for(const x of [-1.35,1.35]){const r=new THREE.Mesh(new THREE.BoxGeometry(.2,1,.2),lam(0x8a93a6));r.position.x=x;rails.add(r);}
+{const base=box(4,.4,4,0x5a6274);base.name='base';scene.add(base);rails.userData.base=base;}
+scene.add(rails);
+const shadow=new THREE.Mesh(new THREE.CircleGeometry(1.6,20),new THREE.MeshBasicMaterial({color:0,transparent:true,opacity:.35,depthWrite:false}));shadow.rotation.x=-Math.PI/2;scene.add(shadow);
+
+// ---------- regras de cada modo (velocidades em km/s) ----------
+const CFG={
+  mini:{s:SM,walk:28*KMU,run:70*KMU,swim:16*KMU,swimRun:30*KMU,fly:150*KMU,flyRun:320*KMU,climb:80*KMU,climbRun:160*KMU,jump:24*KMU,g:60*KMU,heroS:1,cam:28,camMin:10,camMax:140,near:.5,far:9000,bob:-2.2,sunR:10*KMU,moonR:8*KMU,glow:9},
+  real:{s:SR,walk:.0014,run:.0065,swim:.0009,swimRun:.0018,jump:.0045,g:.0098,heroS:1.8/5.5,cam:6,camMin:2.5,camMax:400,near:.05,far:6e7,bob:-1.15,sunR:25.5,moonR:25,glow:7,
+        plane:{v:.25,vRun:.34,climb:.03,max:13},rocket:{v:20,vRun:80,climb:20,climbRun:80}}
+};
+
+// ---------- estado (km) ----------
+const st={x:0,y:0,z:0,vy:0,face:0,yaw:0,pitch:0,zoom:1,mode:'mini',world:'flat',fly:false,veh:'foot',run:false,swim:false,time:10.9,fast:true,walkT:0,speed:0,walked:0,fp:true,gH:0,q:new THREE.Quaternion(),gx:0,gz:0,globeDist:0};
+goSpot(SPOTS[0]);
+
+// ---------- globo: orientação do jogador ----------
+const _v=new THREE.Vector3(),_ax=new THREE.Vector3(),_qs=new THREE.Quaternion(),_qi=new THREE.Quaternion(),Y_AXIS=new THREE.Vector3(0,1,0);
+// gira o globo para o ponto lat/lon ficar no topo, com o norte para -z
+function setQ(lat,lon){const la=lat*rad,lo=lon*rad,p=llToVec(lat,lon);
+  const e=new THREE.Vector3(-Math.sin(lo),0,-Math.cos(lo)),n=new THREE.Vector3(-Math.sin(la)*Math.cos(lo),Math.cos(la),Math.sin(la)*Math.sin(lo));
+  st.q.setFromRotationMatrix(new THREE.Matrix4().makeBasis(e,p,n.negate())).invert();}
+function qLL(){_qi.copy(st.q).invert();_v.set(0,1,0).applyQuaternion(_qi);return [Math.asin(Math.max(-1,Math.min(1,_v.y)))/rad,Math.atan2(-_v.z,_v.x)/rad];}
+// andar dx,dz (km, no plano local) = girar o globo sob os pés
+function moveGlobe(dx,dz){const d=Math.hypot(dx,dz);if(d<1e-12)return;_ax.set(-dz,0,dx).divideScalar(d);_qs.setFromAxisAngle(_ax,d/(RE+Math.max(0,st.y)));st.q.premultiply(_qs);}
+function northLocal(){_v.set(0,1,0).applyQuaternion(st.q);const h=Math.hypot(_v.x,_v.z);return h<1e-6?{x:0,z:-1}:{x:_v.x/h,z:_v.z/h};}
+
+const keys=new Set();
+addEventListener('keydown',e=>{if(e.target.tagName==='SELECT')return;if(e.repeat&&['KeyF','KeyR','KeyE','KeyG','KeyV','KeyT'].includes(e.code))return;keys.add(e.code);
+  if(e.code==='KeyF')flyBtn();if(e.code==='KeyR')setMode(st.mode==='mini'?'real':'mini');if(e.code==='KeyG')toggleDome();if(e.code==='KeyE')elevBtn();if(e.code==='KeyV')toggleFP();if(e.code==='KeyT')setWorld(st.world==='flat'?'globe':'flat');
+  if(['Space','ArrowUp','ArrowDown'].includes(e.code))e.preventDefault();});
+addEventListener('keyup',e=>keys.delete(e.code));
+addEventListener('blur',()=>keys.clear());
+
+let drag=null;
+$('gl').addEventListener('pointerdown',e=>{drag={id:e.pointerId,x:e.clientX,y:e.clientY};$('gl').setPointerCapture(e.pointerId);});
+$('gl').addEventListener('pointermove',e=>{if(!drag||drag.id!==e.pointerId)return;st.yaw-=(e.clientX-drag.x)*.006;st.pitch=Math.min(1.5,Math.max(st.fp?-1.5:-.6,st.pitch+(e.clientY-drag.y)*.005));drag.x=e.clientX;drag.y=e.clientY;});
+$('gl').addEventListener('pointerup',()=>drag=null);$('gl').addEventListener('pointercancel',()=>drag=null);
+$('gl').addEventListener('wheel',e=>{e.preventDefault();st.zoom=Math.min(20,Math.max(.3,st.zoom*(1+e.deltaY*.001)));},{passive:false});
+
+const joy={x:0,y:0,id:null};
+$('joy').addEventListener('pointerdown',e=>{joy.id=e.pointerId;$('joy').setPointerCapture(e.pointerId);moveJoy(e);});
+$('joy').addEventListener('pointermove',e=>{if(e.pointerId===joy.id)moveJoy(e);});
+const endJoy=()=>{joy.id=null;joy.x=joy.y=0;$('knob').style.transform='';};
+$('joy').addEventListener('pointerup',endJoy);$('joy').addEventListener('pointercancel',endJoy);
+function moveJoy(e){const r=$('joy').getBoundingClientRect();let dx=(e.clientX-r.left-r.width/2)/(r.width/2),dy=(e.clientY-r.top-r.height/2)/(r.height/2);const l=Math.hypot(dx,dy);if(l>1){dx/=l;dy/=l;}joy.x=dx;joy.y=dy;$('knob').style.transform=`translate(${dx*35}px,${dy*35}px)`;}
+const hold=(id,code)=>{const b=$(id);b.addEventListener('pointerdown',e=>{e.preventDefault();keys.add(code);});['pointerup','pointercancel','pointerleave'].forEach(t=>b.addEventListener(t,()=>keys.delete(code)));};
+hold('tJump','Space');hold('tDown','KeyC');
+$('tRun').onclick=()=>{st.run=!st.run;$('tRun').setAttribute('aria-pressed',st.run);};
+$('tFly').onclick=flyBtn;$('bFly').onclick=flyBtn;
+
+const VEH={foot:'a pé',plane:'avião',rocket:'foguete',elevator:'elevador'};
+function elevBtn(){if(st.mode!=='real')setMode('real');setVeh(st.veh==='elevator'?'foot':'elevator');syncButtons();}
+$('bElev').onclick=elevBtn;
+const MARKS_BASE=[[.1,'100 m: altura de um prédio de 30 andares.'],[.83,'828 m: topo do Burj Khalifa, o prédio mais alto do mundo.'],[8.85,'8,8 km: altura do Everest.'],[12,'12 km: onde voam os aviões de passageiros.'],[100,'100 km: linha de Kármán. No mundo real, aqui começa o espaço.'],[408,'408 km: altura da Estação Espacial no mundo real.']];
+const MARKS_F=[...MARKS_BASE,[5000,'5.000 km: você está na altura do Sol!']];
+const MARKS_G=[...MARKS_BASE,[GEO,'35.786 km: órbita geoestacionária. É aqui que ficaria a estação de um elevador espacial de verdade.']];
+function elevMarks(){const M=st.world==='globe'?MARKS_G:MARKS_F;for(const [h,t] of M){if(st.y>=h&&!(st.elevMax>=h))toast('🛗 '+t);}st.elevMax=Math.max(st.elevMax||0,st.y);if(st.y>=100)unlock('elev','Você subiu 100 km de elevador!');}
+function flyBtn(){
+  if(st.mode==='mini'){st.fly=!st.fly;st.vy=0;toast(st.fly?'Modo voo ligado. Espaço sobe, C desce.':'Modo voo desligado.');}
+  else{const order=['foot','plane','rocket','elevator'];setVeh(order[(order.indexOf(st.veh)+1)%4]);}
+  syncButtons();}
+function setVeh(v){st.veh=v;st.vy=0;const globe=st.world==='globe';
+  if(v==='plane'){if(st.y<1)st.y=Math.max(1,st.gH);st.y=Math.min(st.y,CFG.real.plane.max);toast('Avião: 900 km/h. Espaço sobe, C desce, Shift acelera. Teto de 13 km.');}
+  if(v==='elevator')toast(globe?'Elevador espacial: Espaço sobe, C desce, Shift acelera. Os trilhos vão até a órbita geoestacionária, a 35.786 km.':'Elevador: Espaço sobe, C desce, Shift acelera. Quanto mais alto, mais rápido ele vai. Os trilhos vão até o firmamento.');
+  if(v==='rocket')toast(globe?'Foguete: 72.000 km/h, Shift para 288.000 km/h. Suba uns mil km e olhe para baixo.':'Foguete: 72.000 km/h, Shift para 288.000 km/h. Suba até o firmamento!');
+  if(v==='foot')toast(st.y-st.gH>0.01?'Saltou do veículo. Segure firme…':'De volta a pé. 1,4 m/s, como gente.');}
+function syncButtons(){
+  const real=st.mode==='real',globe=st.world==='globe',on=real?st.veh!=='foot':st.fly;
+  const lbl=real?`Veículo: ${VEH[st.veh]} (F)`:'Voar (F)';
+  $('bFly').textContent=lbl;$('bFly').setAttribute('aria-pressed',on);
+  $('tFly').textContent=real?VEH[st.veh]:'Voar';$('tFly').setAttribute('aria-pressed',on);
+  $('hF').textContent=real?'trocar veículo (a pé, avião, foguete, elevador)':'voar';
+  $('bElev').setAttribute('aria-pressed',real&&st.veh==='elevator');
+  $('bScale').textContent=real?'Voltar ao modo mini':'Ativar modo escala real';$('bScale').setAttribute('aria-pressed',real);
+  $('scaleBadge').textContent=real?'Escala real · boneco de 1,80 m':'Modo mini · boneco de 73 km';
+  $('bGlobe').textContent=globe?'Voltar à Terra Plana (T)':'Modo Terra Globo (T)';$('bGlobe').setAttribute('aria-pressed',globe);
+  $('ttl').innerHTML=globe?'Terra <span>Globo</span>':'Terra <span>Plana</span>';
+  $('bDome').hidden=globe;
+  $('iWallL').textContent=globe?'Até o Polo Sul':'Até a Muralha';
+  document.body.classList.toggle('real',real);document.body.classList.toggle('globe',globe);}
+$('bFast').onclick=()=>{st.fast=!st.fast;$('bFast').setAttribute('aria-pressed',st.fast);};
+$('bScale').onclick=()=>setMode(st.mode==='mini'?'real':'mini');
+$('bGlobe').onclick=()=>setWorld(st.world==='flat'?'globe':'flat');
+function toggleDome(){if(st.world==='globe')return;domeWire.visible=!domeWire.visible;$('bDome').setAttribute('aria-pressed',domeWire.visible);$('bDome').textContent=`Divisões do domo: ${domeWire.visible?'ligadas':'desligadas'} (G)`;}
+$('bDome').onclick=toggleDome;
+function toggleFP(){st.fp=!st.fp;st.pitch=st.fp?0:.3;$('bFP').setAttribute('aria-pressed',st.fp);$('bFP').textContent=st.fp?'3ª pessoa (V)':'1ª pessoa (V)';toast(st.fp?'Primeira pessoa: arraste para olhar em volta, inclusive para o céu.':'Terceira pessoa.');}
+$('bFP').onclick=toggleFP;
+$('tp').onchange=e=>{const val=e.target.value,globe=st.world==='globe';const sp=SPOTS.find(p=>p.n===val);
+  if(sp){if(st.mode!=='real')setMode('real',true);st.veh='foot';st.fly=false;syncButtons();if(globe)goSpotG(sp);else goSpot(sp);toast(globe&&sp.gmsg?sp.gmsg:'Teleportado para '+sp.n);}
+  const c=cityK.find(c=>c.n===val);
+  if(c){if(globe){setQ(c.la>89?c.la-.0003:c.la+.0003,c.lo);if(st.veh==='foot'||st.veh==='elevator'){st.y=0;st.vy=0;}}
+    else{const off=st.mode==='real'?.03:80;st.x=c.x+off;st.z=c.z+off;}
+    toast('Teleportado para '+c.n);}
+  e.target.value='';$('gl').focus();};
+$('go').onclick=()=>{$('start').hidden=true;toast('Você está ao lado da Torre de TV de Brasília: 224 m de altura. Boa exploração!');};
+
+function applyCam(){const c=CFG[st.mode];camera.near=c.near;camera.far=st.world==='globe'?4e5*c.s:c.far;camera.updateProjectionMatrix();}
+function setMode(m,quiet){
+  if(m===st.mode)return;st.mode=m;st.zoom=1;st.vy=0;
+  if(m==='real'){st.veh=st.y>13?'rocket':st.y>.01||st.fly?'plane':'foot';if(st.veh==='plane')st.y=Math.min(st.y,13);st.fly=false;
+    if(!quiet)toast('Escala real: você tem 1,80 m de novo. Aperte F para pegar um avião ou foguete.');}
+  else{st.fly=st.veh!=='foot';st.veh='foot';unlock('mini','Modo mini: agora você tem 73 km de altura!');}
+  applyCam();syncButtons();}
+function setWorld(w){if(w===st.world)return;
+  if(w==='globe'){const [la,lo]=toLL(st.x,st.z);setQ(Math.max(-89.99,la),lo);st.gx=st.gz=0;st.world='globe';
+    toast('Terra Globo: uma esfera de 6.371 km de raio, iluminada pelo Sol de verdade. Pegue o foguete (F) e suba uns mil km para ver a curvatura.');}
+  else{const [la,lo]=qLL(),[x,z]=toK(la,lo),r=Math.hypot(x,z),lim=RK-.03;st.x=r>lim?x*lim/r:x;st.z=r>lim?z*lim/r:z;st.world='flat';if(st.y>4000)st.y=4000;
+    toast('De volta à Terra Plana. Mesmo lugar, outro mundo.');}
+  chunk={ix:1e9,iz:1e9,w:''};capLL=null;applyCam();syncButtons();}
+
+const ach=[['wall','Chegar à Muralha de Gelo'],['dome','Encostar no firmamento'],['pole','Visitar o Polo Norte'],['spot','Ficar embaixo do Sol'],['night','Ver o Sol do lado escuro'],['mini','Experimentar o modo mini'],['walk','Andar 1 km a pé na escala real'],['elev','Subir 100 km de elevador'],['tv','Chegar ao pé da Torre de TV'],['cristo','Visitar o Cristo Redentor'],['globe','Ver a Terra redonda do espaço'],['volta','Dar a volta ao mundo no globo']];
+const got=new Set();
+function renderAch(){$('achList').innerHTML=ach.map(([k,t])=>`<div class="${got.has(k)?'done':'todo'}">${got.has(k)?'✓':'○'} ${t}</div>`).join('');}
+function unlock(k,msg){if(got.has(k))return;got.add(k);renderAch();toast('🏆 '+msg);}
+function toast(t){const d=document.createElement('div');d.className='msg';d.textContent=t;$('toast').appendChild(d);while($('toast').children.length>3)$('toast').firstChild.remove();setTimeout(()=>d.remove(),5100);}
+renderAch();syncButtons();
+
+const DOY=284,dec=-23.44*Math.cos(2*Math.PI/365*(DOY+10));
+function sunPos(t){return toK(dec,-15*((t+3)-12));}
+
+function resize(){const w=innerWidth,h=innerHeight;renderer.setSize(w,h,false);camera.aspect=w/h;camera.updateProjectionMatrix();}
+addEventListener('resize',resize);resize();
+setMode('real',true);
+const mm=$('mm'),mx=mm.getContext('2d');
+let last=performance.now(),wasSwim=false,hudT=0;
+const frac=v=>v-Math.floor(v);
+
+function frame(now){
+  const dt=Math.min(.05,(now-last)/1000);last=now;
+  const real=st.mode==='real',globe=st.world==='globe',c=CFG[st.mode],s=c.s;
+  st.time=(st.time+dt*(st.fast?2:.1))%24;
+  let ix=0,iz=0;
+  if(keys.has('KeyW')||keys.has('ArrowUp'))iz+=1;if(keys.has('KeyS')||keys.has('ArrowDown'))iz-=1;
+  if(keys.has('KeyA')||keys.has('ArrowLeft'))ix-=1;if(keys.has('KeyD')||keys.has('ArrowRight'))ix+=1;
+  if(joy.id!==null){ix+=joy.x;iz-=joy.y;}
+  const il=Math.hypot(ix,iz);if(il>1){ix/=il;iz/=il;}
+  const fx=-Math.sin(st.yaw),fz=-Math.cos(st.yaw),rx=Math.cos(st.yaw),rz=-Math.sin(st.yaw);
+  const mvx=fx*iz+rx*ix,mvz=fz*iz+rz*ix,mvl=Math.hypot(mvx,mvz),moving=mvl>.05;
+  const running=st.run||keys.has('ShiftLeft')||keys.has('ShiftRight');
+  const flying=real?st.veh!=='foot':st.fly;
+  let ll=globe?qLL():null;
+  const landHere=globe?surfKind(ll[0],ll[1])>0:isLand(st.x,st.z);
+  const wet=!landHere&&(globe||Math.hypot(st.x,st.z)<RK);
+  st.swim=real?(!flying&&st.y<1e-4&&wet):(!st.fly&&st.y<.5*KMU&&wet);
+  let sp;
+  if(real&&st.veh==='plane')sp=running?c.plane.vRun:c.plane.v;
+  else if(real&&st.veh==='rocket')sp=running?c.rocket.vRun:c.rocket.v;
+  else if(!real&&st.fly)sp=running?c.flyRun:c.fly;
+  else sp=st.swim?(running?c.swimRun:c.swim):(running?c.run:c.walk);
+  // avião sempre anda pra frente
+  let dx=mvx*sp*dt,dz=mvz*sp*dt;
+  if(real&&st.veh==='plane'){const f=Math.max(.35,moving?1:.35);const hx=Math.sin(st.face),hz=Math.cos(st.face);
+    if(moving)st.face+=((Math.atan2(mvx,mvz)-st.face+Math.PI*3)%(Math.PI*2)-Math.PI)*Math.min(1,dt*1.5);
+    dx=hx*sp*f*dt;dz=hz*sp*f*dt;}
+  else if(moving)st.face+=((Math.atan2(mvx,mvz)-st.face+Math.PI*3)%(Math.PI*2)-Math.PI)*Math.min(1,dt*10);
+  if(st.fp&&!(real&&st.veh==='plane'))st.face=st.yaw+Math.PI;
+  if(real&&st.veh==='elevator'){dx=dz=0;}
+  if(globe){moveGlobe(dx,dz);st.gx+=dx*1000;st.gz+=dz*1000;st.globeDist+=Math.hypot(dx,dz);ll=qLL();}
+  else{st.x+=dx;st.z+=dz;}
+  st.speed=Math.hypot(dx,dz)/dt;
+  if(real&&st.veh==='foot'&&!st.swim)st.walked+=Math.hypot(dx,dz);
+  if(st.walked>=1)unlock('walk',globe?'1 km a pé! Faltam só uns 40 mil para dar a volta ao mundo.':'1 km a pé! Faltam só uns 20 mil até a Muralha.');
+  // chão: relevo do Corcovado e pedestal do Cristo
+  let gH;
+  if(globe){gH=gGroundH(ll[0],ll[1]);
+    if(real){const [dE,dN]=crOff(ll[0],ll[1]),pd=Math.hypot(dE,dN);
+      if(pd<4.7){if(st.y*1000>=709.5)gH=.710;else if(st.veh!=='elevator'){const push=(4.75-pd)/1000,ux=pd<1e-6?1:dE/pd,uy=pd<1e-6?0:dN/pd,nH=northLocal();
+        moveGlobe((-nH.z*ux+nH.x*uy)*push,(nH.x*ux+nH.z*uy)*push);ll=qLL();gH=gGroundH(ll[0],ll[1]);}}}}
+  else{gH=groundH(st.x,st.z);
+    if(real){const pdx=(st.x-CRK[0])*1000,pdz=(st.z-CRK[1])*1000,pd=Math.hypot(pdx,pdz);
+      if(pd<4.7){if(st.y*1000>=709.5)gH=.710;else if(st.veh!=='elevator'){if(pd<1e-6){st.x=CRK[0]+.00475;}else{st.x=CRK[0]+pdx*4.75/pd/1000;st.z=CRK[1]+pdz*4.75/pd/1000;}gH=groundH(st.x,st.z);}}}}
+  st.gH=gH;
+  // vertical
+  const up=(keys.has('Space')?1:0)-(keys.has('KeyC')||keys.has('ControlLeft')?1:0);
+  if(real&&st.veh==='elevator'){const v=Math.max(.003,(st.y-gH)*.3)*(running?6:1),oy=st.y;st.y=Math.max(gH,st.y+up*v*dt);st.vspeed=(st.y-oy)/dt;elevMarks();}
+  else if(real&&st.veh==='plane'){st.y=Math.min(Math.max(c.plane.max,gH),Math.max(gH,st.y+up*c.plane.climb*dt));}
+  else if(real&&st.veh==='rocket'){st.y=Math.max(gH,st.y+up*(running?c.rocket.climbRun:c.rocket.climb)*dt);}
+  else if(!real&&st.fly){st.y=Math.max(0,st.y+up*(running?c.climbRun:c.climb)*dt);}
+  else{const onG=st.y<=gH+1e-6;if(keys.has('Space')&&onG)st.vy=st.swim?c.jump*.4:c.jump;st.vy-=c.g*dt;
+    if(real&&st.vy<-.055)st.vy=-.055; // velocidade terminal ~200 km/h
+    st.y+=st.vy*dt;
+    if(st.y<=gH||(onG&&st.vy<=0&&st.y-gH<.0008)){st.y=gH;st.vy=0;}}
+  // limites e conquistas de cada mundo
+  let r=0,top,sx=0,sz=0,sunL=null,lonS=0,sinEl=0,dSun=0;
+  if(!globe){
+    r=Math.hypot(st.x,st.z);const lim=RK-(real?.02:3*KMU);
+    if(r>lim){st.x*=lim/r;st.z*=lim/r;r=lim;unlock('wall',real?'A Muralha de Gelo: 60 m de gelo e nada atrás.':'A Muralha de Gelo! Não tem como passar.');}
+    const Rd=RK*1.03;top=DOMEK*Math.sqrt(Math.max(0,1-(r/Rd)**2))-(real?.05:6*KMU);
+    if(st.y>top){st.y=top;st.vy=0;unlock('dome','Você bateu no firmamento! Fim da subida.');}
+    if(r<267)unlock('pole','Polo Norte: o centro do disco.');
+    if(real&&st.y<1&&Math.hypot(st.x-TVK[0],st.z-TVK[1])<.04)unlock('tv','Pé da Torre de TV: 224 m de aço e concreto acima de você.');
+    if(real&&st.y<1&&Math.hypot(st.x-CRK[0],st.z-CRK[1])<.08)unlock('cristo','Cristo Redentor: 30 m de estátua e 8 de pedestal, a 700 m de altura.');
+    [sx,sz]=sunPos(st.time);dSun=Math.hypot(st.x-sx,st.z-sz);
+    if(dSun<330)unlock('spot','Sol a pino. Olhe para cima!');
+    if(dSun>SPOTK+2000&&st.pitch<.25)unlock('night','Do lado escuro, o Sol continua lá em cima, só que longe.');
+  }else{
+    top=Math.max(GEO,st.y+.01);if(st.y>MAXALT)st.y=MAXALT;
+    if(ll[0]>89.9)unlock('pole','Polo Norte: só gelo e mar, e todas as direções apontam para o sul.');
+    if(real&&st.y<1&&distLL(ll[0],ll[1],...TV_LL)<.04)unlock('tv','Pé da Torre de TV: 224 m de aço e concreto acima de você.');
+    if(real&&st.y<1&&distLL(ll[0],ll[1],...CR_LL)<.08)unlock('cristo','Cristo Redentor: 30 m de estátua e 8 de pedestal, a 700 m de altura.');
+    if(st.y>1000)unlock('globe','Lá está ela: a Terra é redonda.');
+    if(st.globeDist>=40075)unlock('volta','Volta ao mundo completa: 40.075 km.');
+    lonS=-15*((st.time+3)-12);sunL=llToVec(dec,lonS);
+  }
+  if(st.swim&&!wasSwim)toast(real?'Nadando… a 1 m/s, o próximo continente pode estar a milhares de km. Que tal um avião (F)?':'Nadando… (é mais lento)');wasSwim=st.swim;
+
+  // ----- render -----
+  worldG.visible=!globe;for(const o of [globeG,starsG2,gSun,gMoon,sunDL])o.visible=globe;
+  const ry=st.y*s,bob=st.swim?c.bob:0;
+  if(!globe){worldG.scale.setScalar(s);worldG.position.set(-st.x*s,0,-st.z*s);smallG.visible=!real;realG.visible=real;}
+  else{globeG.scale.setScalar(s);globeG.quaternion.copy(st.q);globeG.position.set(0,-RE*s,0);gReal.visible=real;}
+  localG.visible=real;
+  hero.position.set(0,ry+bob,0);hero.rotation.y=st.face;hero.scale.setScalar(1);
+  body.scale.setScalar(c.heroS);
+  const inPlane=real&&st.veh==='plane',inRocket=real&&st.veh==='rocket',inElev=real&&st.veh==='elevator';
+  elev.visible=inElev;rails.visible=inElev;rails.userData.base.visible=inElev;
+  if(inElev){const H=(top+.05-gH)*s;rails.scale.y=H;rails.position.set(0,gH*s+H/2,0);rails.rotation.y=st.face;const b=rails.userData.base;b.position.set(0,gH*s+.2,0);b.rotation.y=st.face;}
+  plane.visible=inPlane;rocket.visible=inRocket;body.visible=!inPlane&&!inRocket;
+  if(st.fp){body.visible=plane.visible=rocket.visible=false;}
+  rocket.getObjectByName('flame').scale.y=up>0||moving?1+Math.random()*.4:.3;
+  rocket.rotation.x=inRocket&&moving&&up<=0?1.2:0;
+  plane.rotation.z=0;plane.rotation.x=-up*.15;
+  st.walkT+=dt*(moving?(running?14:9):0);
+  const sw=moving&&!flying?Math.sin(st.walkT)*(running?.9:.6):0;
+  if(!real&&st.fly){armL.rotation.x=armR.rotation.x=-2.9;legL.rotation.x=legR.rotation.x=.25;body.rotation.x=moving?.5:0;}
+  else if(st.swim){armL.rotation.x=Math.sin(st.walkT*1.2)*2;armR.rotation.x=-Math.sin(st.walkT*1.2)*2;legL.rotation.x=legR.rotation.x=0;body.rotation.x=0;}
+  else{armL.rotation.x=sw;armR.rotation.x=-sw;legL.rotation.x=-sw;legR.rotation.x=sw;body.rotation.x=0;if(st.y-gH>1e-6){legL.rotation.x=-.6;legR.rotation.x=.4;}}
+  shadow.position.set(0,gH*s+(real?.03:.1),0);shadow.scale.setScalar(inPlane?12:inRocket?2:inElev?1.6:c.heroS);shadow.material.opacity=.35/(1+(ry-gH*s)*.05);shadow.visible=ry-gH*s<(real?200:300);
+  if(!globe){
+    // sol, lua e céu do disco
+    hemi.intensity=.32;
+    sunMesh.scale.setScalar(c.sunR);glow.scale.set(c.glow,c.glow,1);moonMesh.scale.setScalar(c.moonR);
+    sunMesh.position.set(sx,SUNK,sz);sunLight.position.copy(sunMesh.position);sunLight.target.position.set(sx,0,sz);
+    const [lx,lz]=sunPos(st.time+12);moonMesh.position.set(lx*.9,SUNK*.95,lz*.9);moonLight.position.copy(moonMesh.position);moonLight.target.position.set(lx*.9,0,lz*.9);
+    const day=1-Math.min(1,Math.max(0,(dSun-(SPOTK-2700))/5300));
+    skyCol.copy(NIGHT).lerp(DAY,day);starMat.opacity=.55*(1-day)+.03;skyF.g.rotation.y=(-15*((st.time+3)-12))*rad;skyF.setAlpha(Math.max(.03,1-day));skyF.setScale(s);dome.material.opacity=.05+.06*(1-day);
+  }else{
+    // sol, lua, estrelas e céu do globo
+    const sunW=sunL.clone().applyQuaternion(st.q);sinEl=sunW.y;
+    if(sinEl>.9998)unlock('spot','Sol a pino: ele está exatamente acima da sua cabeça.');
+    sunDL.position.copy(sunW);hemi.intensity=.15;
+    gSun.position.copy(sunW).multiplyScalar(3e5*s);gSun.scale.setScalar(1400*s);
+    const mW=llToVec(0,lonS+205).applyQuaternion(st.q);gMoon.position.copy(mW).multiplyScalar(384400*s);gMoon.scale.setScalar(1737*s);
+    _qs.setFromAxisAngle(Y_AXIS,lonS*rad);starsG2.quaternion.copy(st.q).multiply(_qs);starsG2.scale.setScalar(s);
+    const dayF=sm(-.15,.1,sinEl),spaceF=Math.min(1,Math.max(0,(st.y-15)/85));
+    skyCol.copy(NIGHT).lerp(DAY,dayF).lerp(SPACE,spaceF);starMat2.opacity=.6*Math.max(1-dayF,spaceF);skyG.setAlpha(Math.max(1-dayF,spaceF));skyG.setScale(s);
+    atmo.visible=st.y>30;
+    for(const g of gLabels){g.sp.position.copy(g.v).multiplyScalar(RE+(real?.13:30*KMU));g.sp.scale.set(.2/s,.0375/s,1);}
+  }
+  // chão de perto e árvores (escala real)
+  if(real&&!globe){
+    const xm=st.x*1000,zm=st.z*1000,landHere=isLand(st.x,st.z);
+    detail.visible=ry<4000&&r<RK-.1;cap.visible=false;detail.material.map=landHere?grassT:waterT;detail.material.map.offset.set(frac(xm/TILE),frac(-zm/TILE));
+    const ix=Math.floor(xm/CELL),iz=Math.floor(zm/CELL);
+    if(ix!==chunk.ix||iz!==chunk.iz||chunk.w!=='flat')buildChunk(ix,iz,xm,zm,'flat',null);
+    localG.position.set(ix*CELL-xm,0,iz*CELL-zm);localG.visible=ry<6000;
+    disk.position.y=-.002;
+    for(const ct of cityK){ct.l2.visible=Math.hypot(ct.x-st.x,ct.z-st.z)<1500;}
+    tvLabel.visible=Math.hypot(TVK[0]-st.x,TVK[1]-st.z)<80;crLabel.visible=Math.hypot(CRK[0]-st.x,CRK[1]-st.z)<80;
+    scene.fog.near=1500+ry*3;scene.fog.far=Math.max(120000,ry*30);
+  }else if(real&&globe){
+    detail.visible=false;cap.visible=st.y<300;capTex.offset.set(frac(st.gx/TILE),frac(-st.gz/TILE));
+    if(!capLL||distLL(capLL[0],capLL[1],ll[0],ll[1])>1.5)updateCap(ll);
+    const ix=Math.floor(st.gx/CELL),iz=Math.floor(st.gz/CELL);
+    if(ix!==chunk.ix||iz!==chunk.iz||chunk.w!=='globe')buildChunk(ix,iz,st.gx,st.gz,'globe',ll);
+    localG.position.set(ix*CELL-st.gx,0,iz*CELL-st.gz);localG.visible=ry<6000;
+    gTvLabel.visible=distLL(ll[0],ll[1],...TV_LL)<80;gCrLabel.visible=distLL(ll[0],ll[1],...CR_LL)<80;
+    scene.fog.near=2000+ry*3;scene.fog.far=Math.max(140000,ry*30);
+  }else{detail.visible=false;cap.visible=false;disk.position.y=0;scene.fog.near=400+(globe?ry*2:0);scene.fog.far=2600+(globe?ry*30:0);}
+  // câmera
+  if(st.fp){
+    const eye=inPlane?new THREE.Vector3(Math.sin(st.face)*17,ry+3.2,Math.cos(st.face)*17):inRocket?new THREE.Vector3(0,ry+21.5,0):new THREE.Vector3(0,ry+bob+(real?1.62:4.8),0);
+    camera.position.copy(eye);
+    camera.lookAt(eye.x-Math.sin(st.yaw)*Math.cos(st.pitch),eye.y-Math.sin(st.pitch),eye.z-Math.cos(st.yaw)*Math.cos(st.pitch));
+  }else{
+    const camD=(real?(inPlane?70:inRocket?90:inElev?9:c.cam):c.cam)*st.zoom;
+    const tgt=new THREE.Vector3(0,ry+bob+(real?(inPlane?3:inRocket?10:1.2):4),0);
+    camera.position.set(Math.sin(st.yaw)*Math.cos(st.pitch)*camD,tgt.y+Math.sin(st.pitch)*camD,Math.cos(st.yaw)*Math.cos(st.pitch)*camD);
+    const minY=(globe?gH:groundH(st.x+camera.position.x/s,st.z+camera.position.z/s))*s+(real?.3:1);if(camera.position.y<minY)camera.position.y=minY;
+    camera.lookAt(tgt);
+  }
+  renderer.render(scene,camera);
+  hudT-=dt;if(hudT<=0){hudT=.15;hud({r,sx,sz,ll,sunL});}
+  requestAnimationFrame(frame);
+}
+
+function fmtKm(k){if(k<1)return Math.round(k*1000).toLocaleString('pt-BR')+' m';return Math.round(k).toLocaleString('pt-BR')+' km';}
+function fmtDur(sec){if(!isFinite(sec))return 'parado';if(sec<60)return Math.round(sec)+' s';const m=sec/60;if(m<60)return Math.round(m)+' min';const h=m/60;if(h<48)return h.toFixed(1).replace('.',',')+' h';const d=h/24;if(d<730)return Math.round(d).toLocaleString('pt-BR')+' dias';return (d/365).toFixed(1).replace('.',',')+' anos';}
+function arrow(S,phi,real){mx.save();mx.translate(S.x,S.y);mx.rotate(-phi);mx.fillStyle='#fff';mx.strokeStyle=real?'#5fd3a4':'#e0503a';mx.lineWidth=3;mx.beginPath();mx.moveTo(0,13);mx.lineTo(8,-8);mx.lineTo(-8,-8);mx.closePath();mx.fill();mx.stroke();mx.restore();}
+// minimapa do globo: projeção ortográfica centrada em você, com o norte para cima
+const GN=120,gmc=document.createElement('canvas');gmc.width=gmc.height=GN;const gmx=gmc.getContext('2d'),gimg=gmx.createImageData(GN,GN);
+function drawGlobeMini(ll,sunL){const la=ll[0]*rad,lo=ll[1]*rad,S=mm.width;
+  const p=[Math.cos(la)*Math.cos(lo),Math.sin(la),-Math.cos(la)*Math.sin(lo)],e=[-Math.sin(lo),0,-Math.cos(lo)],n=[-Math.sin(la)*Math.cos(lo),Math.cos(la),Math.sin(la)*Math.sin(lo)];
+  const d=gimg.data,CC=[[27,90,124],[95,143,69],[232,240,255]];
+  for(let j=0;j<GN;j++)for(let i=0;i<GN;i++){const u=(i+.5)/GN*2-1,v=(j+.5)/GN*2-1,rr=u*u+v*v,k=(j*GN+i)*4;if(rr>1){d[k+3]=0;continue;}
+    const w=Math.sqrt(1-rr),qx=p[0]*w+e[0]*u-n[0]*v,qy=p[1]*w+e[1]*u-n[1]*v,qz=p[2]*w+e[2]*u-n[2]*v;
+    const col=CC[surfKind(Math.asin(Math.max(-1,Math.min(1,qy)))/rad,Math.atan2(-qz,qx)/rad)],lit=.3+.7*sm(-.05,.12,qx*sunL.x+qy*sunL.y+qz*sunL.z);
+    d[k]=col[0]*lit;d[k+1]=col[1]*lit;d[k+2]=col[2]*lit;d[k+3]=255;}
+  gmx.putImageData(gimg,0,0);
+  mx.clearRect(0,0,S,S);mx.imageSmoothingEnabled=true;mx.drawImage(gmc,0,0,S,S);
+  mx.strokeStyle='rgba(108,182,255,.85)';mx.lineWidth=6;mx.beginPath();mx.arc(S/2,S/2,S/2-3,0,7);mx.stroke();
+  const sd=sunL.x*p[0]+sunL.y*p[1]+sunL.z*p[2];
+  if(sd>0){const su=sunL.x*e[0]+sunL.y*e[1]+sunL.z*e[2],sv=-(sunL.x*n[0]+sunL.y*n[1]+sunL.z*n[2]);mx.fillStyle='#ffc53d';mx.beginPath();mx.arc(S/2+su*S/2,S/2+sv*S/2,9,0,7);mx.fill();}
+  const nH=northLocal(),sf=Math.sin(st.face),cf=Math.cos(st.face),ec=sf*(-nH.z)+cf*nH.x,nc=sf*nH.x+cf*nH.z;
+  arrow({x:S/2,y:S/2},Math.atan2(ec,-nc),st.mode==='real');
+  mx.fillStyle='#fff';mx.font='600 22px "IBM Plex Mono",monospace';mx.textAlign='center';mx.fillText('N',S/2,30);}
+function hud(o){
+  const globe=st.world==='globe';
+  const h=Math.floor(st.time),m=Math.floor((st.time-h)*60);$('iHora').textContent=`${String(h).padStart(2,'0')}:${String(m).padStart(2,'0')}`;
+  const [la,lo]=globe?o.ll:toLL(st.x,st.z);$('iPos').textContent=`${Math.abs(la).toFixed(2)}°${la>=0?'N':'S'} ${Math.abs(lo).toFixed(2)}°${lo>=0?'L':'O'}`;
+  const toGoal=globe?Math.max(0,(la+90)*KMDEG):RK-o.r;$('iWall').textContent=fmtKm(toGoal);
+  $('iAlt').textContent=fmtKm(st.y);
+  const isElev=st.mode==='real'&&st.veh==='elevator',spd=isElev?Math.abs(st.vspeed||0):st.speed,ar=isElev&&spd>1e-6?((st.vspeed>0)?'↑ ':'↓ '):'';
+  const kmh=spd*3600;$('iVel').textContent=ar+(kmh<10?(spd*1000).toFixed(1).replace('.',',')+' m/s':Math.round(kmh).toLocaleString('pt-BR')+' km/h');
+  $('iEta').textContent=st.speed>1e-6?fmtDur(toGoal/st.speed):'parado';
+  const real=st.mode==='real';
+  $('iState').textContent=real&&st.veh!=='foot'?VEH[st.veh]:(!real&&st.fly)?'voando':st.swim?'nadando':st.y-(st.gH||0)>1e-6?'no ar':'a pé';
+  if(globe){drawGlobeMini(o.ll,o.sunL);return;}
+  const S=mm.width;mx.clearRect(0,0,S,S);mx.drawImage(tex,0,0,S,S);
+  mx.strokeStyle='#e8f0ff';mx.lineWidth=6;mx.beginPath();mx.arc(S/2,S/2,S/2-3,0,7);mx.stroke();
+  const [qx,qy]=toC(o.sx,o.sz,S);
+  mx.fillStyle='rgba(255,214,90,.18)';mx.beginPath();mx.arc(qx,qy,SPOTK/RK*S/2,0,7);mx.fill();
+  mx.fillStyle='#ffc53d';mx.beginPath();mx.arc(qx,qy,9,0,7);mx.fill();
+  const [px,py]=toC(st.x,st.z,S);arrow({x:px,y:py},st.face,real);
+}
+requestAnimationFrame(frame);
+}
+</script>
+</body></html>
